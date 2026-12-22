@@ -1,36 +1,49 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# My Commuter Train
 
-## Getting Started
+A phone app showing live times, platforms, delays and cancellations for your train. It opens on
+Newcastle to York with TransPennine Express; tap **Change route** for anything else.
 
-First, run the development server:
+It is an installable web app (Next.js), with live data from the
+[Realtime Trains API](https://realtimetrains.github.io/api-specification/).
+
+## Connect live data
+
+1. Sign up at <https://api-portal.rtt.io> and create a token. The free plan is for personal,
+   non-commercial use and allows up to 10 requests a minute.
+2. Set it as `RTT_TOKEN`, in `.env.local` for development and in your host's environment variables
+   when deployed. Never expose it to the browser: Realtime Trains revokes tokens found in user apps.
+
+`MONGODB_URI` must also be set for `npm run build`, because the older `pages/api` routes need it.
+
+## Run it
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Without a token, use made-up trains:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+npm run mock
+RTT_BASE_URL=http://localhost:4010 RTT_TOKEN=mock-refresh npm run dev
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+`npm test` checks how Realtime Trains data is interpreted.
 
-## Learn More
+## Put it on your phone
 
-To learn more about Next.js, take a look at the following resources:
+Open the deployed (https) address on your phone, then:
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+- iPhone, in Safari: Share, then **Add to Home Screen**
+- Android, in Chrome: menu, then **Add to Home screen** or **Install app**
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## How it fits together
 
-## Deploy on Vercel
+- `app/page.tsx`, `components/`: the app
+- `app/api/live/`: the endpoints the app calls
+- `lib/live/rtt.ts`: Realtime Trains sign-in, caching and data mapping
+- `lib/stations.ts`: stations and train companies you can pick
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+The older routes in `pages/api` (`getTrainInfo`, `scrapeDaily`, `compareData`) call the previous
+Realtime Trains API, which has been switched off, so they no longer work.

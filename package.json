@@ -6,12 +6,14 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "test": "node --test tests/*.test.ts",
+    "mock": "node scripts/mock-rtt.mjs"
   },
   "dependencies": {
     "date-fns": "^4.1.0",
     "mongodb": "^6.14.2",
-    "next": "15.2.2",
+    "next": "^15.5.31",
     "nodemailer": "^6.10.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
@@ -25,7 +27,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "15.2.2",
+    "eslint-config-next": "^15.5.31",
     "tailwindcss": "^4",
     "typescript": "^5"
   }
