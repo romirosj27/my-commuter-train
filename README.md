@@ -1,36 +1,74 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# My Commuter Train
 
-## Getting Started
+A phone app showing live times, platforms, delays and cancellations for your train. It opens on
+Newcastle to York with TransPennine Express; tap **Change route** for anything else.
 
-First, run the development server:
+It is an installable web app (Next.js), with live data from the
+[Realtime Trains API](https://realtimetrains.github.io/api-specification/).
+
+## Connect live data
+
+1. Sign up at <https://api-portal.rtt.io> and create a token. The free plan is for personal,
+   non-commercial use and allows up to 10 requests a minute.
+2. Set it as `RTT_TOKEN`, in `.env.local` for development and in your host's environment variables
+   when deployed. Never expose it to the browser: Realtime Trains revokes tokens found in user apps.
+
+`MONGODB_URI` must also be set for `npm run build`, because `pages/api/trains` and the alerts use it.
+
+## Run it
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Without a token, use made-up trains:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+npm run mock
+RTT_BASE_URL=http://localhost:4010 RTT_TOKEN=mock-refresh npm run dev
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+`npm test` checks how Realtime Trains data is interpreted.
 
-## Learn More
+## Email alerts
 
-To learn more about Next.js, take a look at the following resources:
+On weekdays, from 90 minutes before each usual train, the app emails you if it is cancelled, 5 or
+more minutes late, changes platform, stops calling at your station or is missing from the live
+times. It emails again only when something changes.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Set these where the app is hosted, for the production deployment:
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+| Variable | Value |
+| --- | --- |
+| `ALERT_TRAINS` | Timetabled departures, UK time, such as `NCL-YRK 07:00, YRK-NCL 17:05` |
+| `ALERT_EMAIL` | Where alerts go. Defaults to `NOTIFY_EMAIL` |
+| `NOTIFY_EMAIL`, `NOTIFY_PASSWORD` | The Gmail account that sends them, and an app password for it |
+| `CRON_SECRET` | A long random value, such as the output of `openssl rand -hex 32` |
+| `MONGODB_URI` | Remembers what has been sent |
 
-## Deploy on Vercel
+To send through another mail provider, set `SMTP_URL` instead of `NOTIFY_PASSWORD`.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Then on GitHub, under **Settings > Secrets and variables > Actions**, add the variable `ALERTS_URL`
+(the production address, such as `https://your-app.vercel.app`) and the secret `CRON_SECRET` (the
+same value). Once the code is on the default branch, open **Actions > Train alerts > Run workflow**
+to send a test email.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+GitHub runs the check about every 5 minutes, but can run late or skip a turn when busy, and pauses
+schedules after 60 days without activity in a public repository. For tighter timing, have any
+scheduler send a `POST` to `/api/alerts/check` with the header `Authorization: Bearer <CRON_SECRET>`.
+
+## Put it on your phone
+
+Open the deployed (https) address on your phone, then:
+
+- iPhone, in Safari: Share, then **Add to Home Screen**
+- Android, in Chrome: menu, then **Add to Home screen** or **Install app**
+
+## How it fits together
+
+- `app/page.tsx`, `components/`: the app
+- `app/api/live/`: the endpoints the app calls
+- `lib/live/rtt.ts`: Realtime Trains sign-in, caching and data mapping
+- `lib/stations.ts`: stations and train companies you can pick
+- `lib/alerts/`: when to email, and what it says
