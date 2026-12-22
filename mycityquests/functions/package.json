@@ -1,0 +1,17 @@
+{
+  "name": "mycityquests-functions",
+  "private": true,
+  "main": "lib/index.js",
+  "engines": { "node": "22" },
+  "scripts": {
+    "build": "esbuild src/index.ts src/operator.ts --bundle --platform=node --target=node22 --packages=external --outdir=lib",
+    "operator": "npm run --silent build && node lib/operator.js"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.0",
+    "firebase-functions": "^7.4.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}

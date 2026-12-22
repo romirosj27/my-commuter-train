@@ -23,5 +23,5 @@
     }
   },
   "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts", "lib/mongo/trains.js"],
-  "exclude": ["node_modules"]
+  "exclude": ["node_modules", "mycityquests"]
 }
