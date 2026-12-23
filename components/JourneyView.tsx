@@ -2,10 +2,14 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { BsShare } from "react-icons/bs";
 import { best, hhmm, lateBy, punctuality } from "@/lib/live/format";
 import { progress, whereIsIt } from "@/lib/live/progress";
 import type { TrainDetail } from "@/lib/live/types";
 import { stationName } from "@/lib/stations";
+import { Line } from "./Line";
+import { Nav } from "./Nav";
+import { Notice } from "./Notice";
 import { journeyPath, runningText, share } from "./share";
 import { Stops } from "./Stops";
 import { useLive } from "./useLive";
@@ -71,6 +75,15 @@ export function JourneyView({ id, from, to, shared }: {
   const arrival = end?.arrival ?? null;
   const left = minutesTo(best(arrival), now);
   const place = stationName(to);
+  const leaves = best(start?.departure);
+  const gone = stage === "travelling" || stage === "get-ready";
+  const arrives = best(arrival);
+  const done =
+    stage === "arrived"
+      ? 1
+      : gone && leaves && arrives
+        ? Math.min(0.98, Math.max(0.02, (now - Date.parse(leaves)) / (Date.parse(arrives) - Date.parse(leaves))))
+        : 0;
   const ready = stage === "get-ready" && !shared;
 
   useEffect(() => {
@@ -87,11 +100,10 @@ export function JourneyView({ id, from, to, shared }: {
   }[stage];
 
   return (
+    <>
     <main>
       <header className={`front ${ready ? "ready" : ""}`}>
-        <div className="front-top">
-          <Link href="/">{shared ? "Live trains" : "Back to trains"}</Link>
-        </div>
+        {shared && <div className="front-top"><Link href="/">See live trains</Link></div>}
         <div className="journey" aria-live="polite">
           <h1>{data ? heading : (error?.message ?? "Finding the train…")}</h1>
           {end && arrival && stage !== "cancelled" && (
@@ -103,7 +115,18 @@ export function JourneyView({ id, from, to, shared }: {
                   : `Arrives at ${place}${left === null ? "" : ` in ${left} min`}`}
                 {end.platform && `, platform ${end.platform.name}`}
               </p>
-              <p>{punctuality(arrival)}</p>
+              <span className="chips">
+                <span className={`chip ${(lateBy(arrival) ?? 0) > 0 ? "chip-bad" : "chip-dark"}`}>
+                  {punctuality(arrival)}
+                </span>
+              </span>
+              <Line
+                from={stationName(from)}
+                to={place}
+                leaves={hhmm(leaves)}
+                arrives={hhmm(arrives)}
+                done={done}
+              />
             </>
           )}
           {stage === "waiting" && start && (
@@ -123,10 +146,10 @@ export function JourneyView({ id, from, to, shared }: {
       </header>
 
       {(error || data?.stale) && data && (
-        <p className="notice" role="status">
+        <Notice>
           {error?.message ?? "The live feed isn't answering."} Showing {hhmm(data.fetchedAt)}{" "}
           information.
-        </p>
+        </Notice>
       )}
       {data && (
         <div className="padded">
@@ -144,18 +167,20 @@ export function JourneyView({ id, from, to, shared }: {
                       runningText(from, to, start?.departure ?? null, arrival),
                       journeyPath(id, from, to, true),
                     ))}>
-                  Share live journey
+                  <BsShare aria-hidden /> Share live journey
                 </button>
               )}
             </div>
           )}
           {said && <p className="muted" role="status">{said}</p>}
-          {data.reason && <p className="notice !mx-0">{data.reason}</p>}
+          {data.reason && <Notice>{data.reason}</Notice>}
           <p className="where">{whereIsIt(stops)}</p>
           <Stops stops={stops} from={from} to={to} />
           <p className="muted">Updated {hhmm(data.fetchedAt)}</p>
         </div>
       )}
     </main>
+    {!shared && <Nav />}
+    </>
   );
 }

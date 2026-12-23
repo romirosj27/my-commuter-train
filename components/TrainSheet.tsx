@@ -2,14 +2,17 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { BsChatDots, BsShare } from "react-icons/bs";
 import { addJourney } from "@/lib/journeys";
-import { best, hhmm } from "@/lib/live/format";
+import { best, duration, hhmm } from "@/lib/live/format";
 import { runs } from "@/lib/live/planb";
 import { whereIsIt } from "@/lib/live/progress";
 import type { Train, TrainDetail } from "@/lib/live/types";
 import { cathedralSide, glareSide } from "@/lib/seat";
 import { readStand, saveStand, STAND } from "@/lib/stand";
 import { stationName } from "@/lib/stations";
+import { Line } from "./Line";
+import { Notice } from "./Notice";
 import { Sheet } from "./Sheet";
 import { journeyPath, runningText, share } from "./share";
 import { Stops } from "./Stops";
@@ -64,31 +67,49 @@ export function TrainSheet({ train, from, to, onClose }: {
         {train.headcode && `, train ${train.headcode}`}
         {train.carriages && `, ${train.carriages} carriages`}
       </p>
-      {data && <p className="where" aria-live="polite">{whereIsIt(data.stops)}</p>}
-      {reason && <p className="notice">{reason}</p>}
+      {runs(train) && train.arrival && (
+        <Line
+          from={stationName(from)}
+          to={stationName(to)}
+          leaves={hhmm(best(train.departure))}
+          arrives={hhmm(best(train.arrival))}
+          middle={duration(best(train.departure), best(train.arrival))}
+        />
+      )}
+      {reason && <Notice bad={!runs(train)}>{reason}</Notice>}
 
       <div className="actions">
         <button type="button" className="primary" onClick={track}>
           {runs(train) ? "I'm on this train" : "I planned to catch this"}
         </button>
         {runs(train) && (
-          <>
+          <div className="pair">
             <button type="button" className="secondary"
               onClick={async () => setSaid(await share(text, journeyPath(train.id, from, to, true)))}>
-              Share live journey
+              <BsShare aria-hidden /> Share live
             </button>
             <button type="button" className="secondary"
               onClick={async () => setSaid(await share(text))}>
-              Send arrival time
+              <BsChatDots aria-hidden /> Send time
             </button>
-          </>
+          </div>
         )}
       </div>
       {said && <p className="muted" role="status">{said}</p>}
 
+      {(error || data?.stale) && (
+        <Notice>
+          {error?.message ?? "The live feed isn't answering."}
+          {data && ` Showing ${hhmm(data.fetchedAt)} information.`}
+        </Notice>
+      )}
+      {!data && !error && <p className="muted" role="status">Loading stops…</p>}
+      {data && <h3 className="where" aria-live="polite">{whereIsIt(data.stops)}</h3>}
+      <Stops stops={data?.stops ?? []} from={from} to={to} />
+
       {tips.length > 0 && (
         <div className="tips">
-          <h3 className="font-bold">Where to sit, facing forwards</h3>
+          <h3>Where to sit, facing forwards</h3>
           {tips.map((tip) => <p key={tip}>{tip}</p>)}
         </div>
       )}
@@ -107,15 +128,6 @@ export function TrainSheet({ train, from, to, onClose }: {
           ))}
         </select>
       </label>
-
-      {(error || data?.stale) && (
-        <p className="notice" role="status">
-          {error?.message ?? "The live feed isn't answering."}
-          {data && ` Showing ${hhmm(data.fetchedAt)} information.`}
-        </p>
-      )}
-      {!data && !error && <p className="muted" role="status">Loading stops…</p>}
-      <Stops stops={data?.stops ?? []} from={from} to={to} />
     </Sheet>
   );
 }

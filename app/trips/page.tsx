@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { Nav } from "@/components/Nav";
+import { Notice } from "@/components/Notice";
 import { share } from "@/components/share";
 import {
   canClaim, claimBy, type Journey, loadJourneys, needsOutcome, saveJourneys, settle, stats,
@@ -30,8 +32,7 @@ function Claim({ trip, onClaimed }: { trip: Journey; onClaimed: () => void }) {
   const [said, setSaid] = useState("");
   const url = operators.find((o) => o.code === trip.operatorCode)?.claimUrl;
   return (
-    <div className="notice !mx-0">
-      <b>You may be able to claim</b>
+    <Notice title="You may be able to claim">
       {trip.outcome === "cancelled"
         ? `It depends on how late you got there: ${trip.operatorName} pays from ${claimFrom(trip.operatorCode)} minutes.`
         : `${trip.operatorName} pays from ${claimFrom(trip.operatorCode)} minutes late.`}{" "}
@@ -51,7 +52,7 @@ function Claim({ trip, onClaimed }: { trip: Journey; onClaimed: () => void }) {
         <button type="button" className="text-button" onClick={onClaimed}>Mark as claimed</button>
       </div>
       {said && <p role="status">{said}</p>}
-    </div>
+    </Notice>
   );
 }
 
@@ -93,16 +94,17 @@ export default function Trips() {
 
   const summary = stats(trips ?? []);
   return (
+    <>
     <main>
       <header className="front">
-        <div className="front-top"><Link href="/">Back to trains</Link></div>
         <div className="journey">
           <h1>My trips</h1>
           {summary.trips > 0 && (
-            <p>
-              {summary.trips} {summary.trips === 1 ? "trip" : "trips"}, {summary.minutesLost} min
-              lost to delays, {summary.streak} on time in a row
-            </p>
+            <dl className="totals">
+              <div><dt>{summary.trips === 1 ? "Trip" : "Trips"}</dt><dd>{summary.trips}</dd></div>
+              <div><dt>Minutes lost</dt><dd>{summary.minutesLost}</dd></div>
+              <div><dt>On time in a row</dt><dd>{summary.streak}</dd></div>
+            </dl>
           )}
         </div>
       </header>
@@ -113,10 +115,14 @@ export default function Trips() {
           </ul>
         )}
         {trips?.length === 0 && (
-          <p className="where">
-            Open a train and tap “I&apos;m on this train”. Your trips and any Delay Repay you could
-            claim will show here.
-          </p>
+          <div className="empty">
+            <h2>No trips yet</h2>
+            <p>
+              Open a train and tap “I&apos;m on this train”. We&apos;ll keep track of delays and
+              tell you when you could claim money back.
+            </p>
+            <Link href="/" className="primary">See trains</Link>
+          </div>
         )}
         <ul className="rows">
           {trips?.map((trip) => (
@@ -140,5 +146,7 @@ export default function Trips() {
         )}
       </div>
     </main>
+    <Nav />
+    </>
   );
 }

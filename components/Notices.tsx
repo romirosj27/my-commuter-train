@@ -4,6 +4,7 @@ import { best, countdown, hhmm, lateBy } from "@/lib/live/format";
 import { lastTrain, type PlanB } from "@/lib/live/planb";
 import type { Incoming, Train } from "@/lib/live/types";
 import { stationName } from "@/lib/stations";
+import { Notice } from "./Notice";
 import { useLive } from "./useLive";
 
 const name = (t: Train) => `${hhmm(t.departure.planned)} ${t.operatorName}`;
@@ -22,8 +23,7 @@ export function PlanBNotice({ found, operator, to, onOpen }: {
       : `is ${lateBy(problem.departure)} min late`;
 
   return (
-    <div className="notice bad" role="status">
-      <b>The {hhmm(problem.departure.planned)} {trouble}</b>
+    <Notice bad title={`The ${hhmm(problem.departure.planned)} ${trouble}`}>
       {!plan && <p>No other direct trains are showing soon.</p>}
       {plan === problem && <p>Waiting for it is still the quickest way there.</p>}
       {plan && plan !== problem && (
@@ -40,7 +40,7 @@ export function PlanBNotice({ found, operator, to, onOpen }: {
           </button>
         </>
       )}
-    </div>
+    </Notice>
   );
 }
 
@@ -55,11 +55,10 @@ export function EarlyWarning({ train }: { train: Train }) {
     return null;
   }
   return (
-    <p className="notice bad" role="status">
-      <b>Your train may leave late</b>
+    <Notice bad title="Your train may leave late">
       It&apos;s still on its way from {incoming.from} and reaches {incoming.at} at{" "}
       {hhmm(incoming.arrives)}. Expect a delay of around {incoming.knockOn} min.
-    </p>
+    </Notice>
   );
 }
 
@@ -76,13 +75,13 @@ export function LastTrain({ from, to, operator, now }: {
   const leaves = last && best(last.departure);
   const close = leaves && Date.parse(leaves) - now < 90 * 60_000;
   return (
-    <p className={`notice ${cancelledAfter.length || close ? "bad" : ""}`} role="status">
-      <b>
-        {last ? `Last train tonight: ${name(last)}` : "No more trains are running tonight"}
-      </b>
+    <Notice
+      bad={cancelledAfter.length > 0 || Boolean(close)}
+      title={last ? `Last train tonight: ${name(last)}` : "No more trains are running tonight"}
+    >
       {leaves && `${countdown(leaves, now)}. `}
       {cancelledAfter.length > 0 &&
         `The ${cancelledAfter.map((t) => hhmm(t.departure.planned)).join(" and ")} is cancelled.`}
-    </p>
+    </Notice>
   );
 }

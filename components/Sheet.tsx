@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, type ReactNode } from "react";
+import { BsXLg } from "react-icons/bs";
 
 export function Sheet({
   title,
@@ -31,10 +32,11 @@ export function Sheet({
       onClick={(e) => e.target === ref.current && onClose()}
     >
       <div className="sheet-body">
+        <span className="grip" aria-hidden />
         <div className="sheet-head">
           <h2>{title}</h2>
-          <button type="button" className="text-button" onClick={onClose}>
-            Close
+          <button type="button" className="round" aria-label="Close" onClick={onClose}>
+            <BsXLg aria-hidden />
           </button>
         </div>
         {children}

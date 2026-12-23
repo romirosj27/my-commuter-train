@@ -45,6 +45,18 @@ const DAY = 86_400_000;
 export const needsOutcome = (j: Journey, now: number) =>
   j.outcome === "pending" && Date.parse(j.due ?? j.departs) < now;
 
+/** The trip under way: from two hours before it leaves until an hour after it should arrive. */
+export function currentJourney(now: number, journeys = loadJourneys()): Journey | null {
+  const HALF_HOUR = 1_800_000;
+  return (
+    journeys.find((j) => {
+      const leaves = Date.parse(j.departs);
+      const ends = (j.due ? Date.parse(j.due) : leaves + 4 * HALF_HOUR) + 2 * HALF_HOUR;
+      return j.outcome === "pending" && now > leaves - 4 * HALF_HOUR && now < ends;
+    }) ?? null
+  );
+}
+
 /** Fills in how a trip ended, once RTT knows. */
 export function settle(j: Journey, detail: TrainDetail | null, now: number): Journey {
   const stop = detail?.stops.findLast((s) => s.code === j.to);
