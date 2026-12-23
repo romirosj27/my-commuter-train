@@ -32,6 +32,11 @@ It is an installable web app (Next.js), with live data from the
 3. Open `/api/live/status` on your site to check the token and database, and see what your plan
    unlocks.
 
+Realtime Trains allows 100 requests an hour and 1,000 a day on its smaller plans, shared by everyone
+using your app and the email alerts. The app checks every minute in the last ten before your train
+leaves and less often before that, and slows down further when the allowance runs low. The status
+page shows what is left.
+
 Early warnings need a plan with detailed mode, and carriage counts need one with train allocations.
 Without them those features stay hidden. Usual platforms and lengths build up in MongoDB one past
 day at a time, so they appear after the app has been open for a few minutes.

@@ -1,5 +1,5 @@
 import { addDays, isWeekday, londonDate } from "../live/clock";
-import { type DayTrain, getDay } from "../live/rtt";
+import { type DayTrain, getDay, hasSpareRequests } from "../live/rtt";
 import type { UsualDay } from "../live/types";
 import { database } from "../mongo/database";
 import { summarise } from "./usual";
@@ -38,7 +38,7 @@ export async function getUsual(from: string, to: string): Promise<UsualDay> {
 
   let filling = missing.length > 0;
   const rested = Date.now() - (lastTry.get(route) ?? 0) > 55_000;
-  if (filling && rested && !loading.has(route)) {
+  if (filling && rested && hasSpareRequests() && !loading.has(route)) {
     lastTry.set(route, Date.now());
     const _id = idFor(missing[0]);
     const job = getDay(from, to, missing[0])

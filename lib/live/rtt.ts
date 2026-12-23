@@ -7,6 +7,7 @@
 import { addDays, londonDate, londonTime } from "./clock.ts";
 import { type Trip, traceStep } from "./detective.ts";
 import { best, lateBy } from "./format.ts";
+import { type Allowance, readAllowance, stretch } from "./pace.ts";
 import type {
   Board, CallTime, Cause, Incoming, LiveErrorCode, Platform, Stop, Train, TrainDetail,
 } from "./types";
@@ -278,10 +279,25 @@ const BASE_URL = process.env.RTT_BASE_URL || "https://data.rtt.io";
 
 let access: { token: string; expires: number } | null = null;
 let blockedUntil = 0;
+let allowance: Allowance = { hourLeft: null, dayLeft: null, share: 1 };
+
+/** Enough left to spend on extras, such as past days. */
+export const hasSpareRequests = () => allowance.share >= 0.5 && Date.now() >= blockedUntil;
+
+function limitReached(): LiveError {
+  const long = blockedUntil - Date.now() > 2 * 60_000;
+  return new LiveError(
+    "rate_limited",
+    long
+      ? `The app has used its live data allowance. Live times return at ${londonTime(blockedUntil + 60_000)}.`
+      : "Too many live requests. Trying again shortly.",
+    429,
+  );
+}
 
 async function send(path: string, token: string): Promise<Response> {
   if (Date.now() < blockedUntil) {
-    throw new LiveError("rate_limited", "Too many live requests. Trying again shortly.");
+    throw limitReached();
   }
   let res: Response;
   try {
@@ -293,9 +309,10 @@ async function send(path: string, token: string): Promise<Response> {
   } catch {
     throw new LiveError("upstream", "Realtime Trains isn't answering.");
   }
+  if (path !== "/api/get_access_token") allowance = readAllowance(res.headers);
   if (res.status === 429) {
     blockedUntil = Date.now() + (Number(res.headers.get("retry-after")) || 60) * 1000;
-    throw new LiveError("rate_limited", "Too many live requests. Trying again shortly.", 429);
+    throw limitReached();
   }
   if (res.status >= 500) {
     throw new LiveError("upstream", "Realtime Trains is having problems.", res.status);
@@ -382,8 +399,8 @@ async function lineUpAround(
 }
 
 // ---- Caching ------------------------------------------------------------------------------
-// The free tier allows 10 requests a minute, shared by everyone using the app, so answers are
-// reused briefly and the last good one is served, marked stale, when RTT fails.
+// The allowance is shared by everyone using the app, so answers are reused briefly, for longer
+// as it runs down, and the last good one is served, marked stale, when RTT fails.
 
 interface Entry { value: unknown; at: number }
 const MAX_STALE = HOUR / 2;
@@ -392,7 +409,7 @@ const inFlight = new Map<string, Promise<unknown>>();
 
 async function cached<T>(key: string, ttl: number, load: () => Promise<T>) {
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < ttl) return { value: hit.value as T, at: hit.at, stale: false };
+  if (hit && Date.now() - hit.at < ttl * stretch(allowance)) return { value: hit.value as T, at: hit.at, stale: false };
 
   let pending = inFlight.get(key) as Promise<T> | undefined;
   if (!pending) {
@@ -463,10 +480,10 @@ export async function getTrain(id: string): Promise<TrainDetail> {
 
 /** Null when the train has already set off or RTT doesn't link it to an earlier one. */
 export async function getIncoming(id: string): Promise<Incoming | null> {
-  const own = await service(id, 170_000);
+  const own = await service(id, 280_000);
   const before = incomingId(own.value);
   if (!before || own.value.locations?.[0]?.temporalData?.departure?.realtimeActual) return null;
-  return toIncoming(own.value, (await service(before, 110_000)).value);
+  return toIncoming(own.value, (await service(before, 280_000)).value);
 }
 
 /** Follows a delay back from train to train. Stops at the first train that lost the time itself. */
@@ -535,5 +552,6 @@ export async function getStatus() {
     earlyWarnings: has("allowDetailed"),
     carriages: has("allowAllocations"),
     historyDays: value?.credentials?.historyRestrictToDays ?? null,
+    requestsLeft: { hour: allowance.hourLeft, day: allowance.dayLeft },
   };
 }

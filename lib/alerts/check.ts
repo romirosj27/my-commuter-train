@@ -1,7 +1,7 @@
 import { getUsual } from "@/lib/history/store";
 import { isWeekday, londonDate } from "@/lib/live/clock";
 import { quickest } from "@/lib/live/planb";
-import { getBoard, getIncoming, LiveError, toInstant } from "@/lib/live/rtt";
+import { getBoard, getIncoming, hasSpareRequests, LiveError, toInstant } from "@/lib/live/rtt";
 import type { Train } from "@/lib/live/types";
 import { stationName, stations } from "@/lib/stations";
 import { decide, NOTHING_SENT, parseWatches, type Watch, writeEmail } from "./decide";
@@ -50,7 +50,7 @@ async function checkOne(watch: Watch, appUrl: string): Promise<string> {
   const names = { from: stationName(watch.from), to: stationName(watch.to) };
   // A bonus check: never let it hold up a real alert.
   const incoming =
-    train && !train.cancelled ? await getIncoming(train.id).catch(() => null) : null;
+    train && !train.cancelled && hasSpareRequests() ? await getIncoming(train.id).catch(() => null) : null;
   const { state, changes } = decide(train, before, names.to, incoming);
 
   if (changes.length) {

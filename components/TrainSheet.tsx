@@ -42,6 +42,7 @@ export function TrainSheet({ train, from, to, onClose }: {
   const [said, setSaid] = useState("");
   const { data, error } = useLive<TrainDetail>(
     `/api/live/train?id=${encodeURIComponent(train.id)}`,
+    120_000,
   );
   const reason = data?.reason ?? train.reason;
   const late = Math.max(lateBy(train.departure) ?? 0, lateBy(train.arrival) ?? 0);
