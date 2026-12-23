@@ -15,7 +15,7 @@ const TRAINS = [
   { id: "G20001", op: ["GR", "LNER"], head: "1E15", leaves: 21, late: 0, plat: ["2", "2"] },
   { id: "P10003", op: ["TP", "TransPennine Express"], head: "9M11", leaves: 38, late: 0, plat: ["3", null], cancelled: true, reason: ["CANCEL", "Train crew", "This train is cancelled because of a shortage of train crew"] },
   { id: "P10004", op: ["TP", "TransPennine Express"], head: "9M13", leaves: 68, late: 0, plat: ["3", null], cars: 5, from: { id: "P00004", late: 22, turnround: 9 } },
-  { id: "P10005", op: ["TP", "TransPennine Express"], head: "9M15", leaves: 98, late: 11, plat: ["4", null] },
+  { id: "P10005", op: ["TP", "TransPennine Express"], head: "9M15", leaves: 98, late: 11, plat: ["4", null], from: { id: "P00005", late: 14, turnround: 9 } },
 ];
 // Trains whose last trip feeds one above. They end at Newcastle.
 const FEEDERS = TRAINS.filter((t) => t.from).map((t) => ({ ...t, ...t.from }));
@@ -49,7 +49,7 @@ const meta = (t, date = iso(start).slice(0, 10)) => ({
   uniqueIdentity: `gb-nr:${t.id}:${date}`, namespace: "gb-nr", identity: t.id, departureDate: date, operator: { code: t.op[0], name: t.op[1] },
   modeType: "TRAIN", inPassengerService: true, trainReportingIdentity: t.head,
 });
-/** Any other day: the same trains, all run on time from platform 3 with 10 carriages. */
+/** Any other day: the same trains, all run on time (but for one on Tuesdays) from platform 3 with 10 carriages. */
 function otherDay(t, i, days) {
   const usual = { ...t, late: 0, cancelled: false, cars: 10, plat: ["3", days < 0 ? "3" : null] };
   const shifted = JSON.parse(JSON.stringify(call(usual, i)), (key, value) =>
@@ -58,7 +58,9 @@ function otherDay(t, i, days) {
     if (!time) continue;
     delete time.realtimeForecast;
     delete time.realtimeActual;
-    if (days < 0) time.realtimeActual = time.scheduleAdvertised;
+    // Tuesdays are bad for one train, so days can be compared.
+    const bad = t.id === "P10002" && new Date(time.scheduleAdvertised).getUTCDay() === 2;
+    if (days < 0) time.realtimeActual = iso(Date.parse(time.scheduleAdvertised) + (bad ? 14 : 0) * minute);
   }
   return shifted;
 }

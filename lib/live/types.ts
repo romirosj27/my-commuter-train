@@ -78,11 +78,33 @@ export interface Usual {
   platform: string | null;
   platformRuns: number;
   carriages: number | null;
+  /** Trips by weekday, 1 (Monday) to 5. */
+  reliability: Record<number, Tally>;
+}
+
+/** How often something ran badly: cancelled, or 10 or more minutes late on arrival. */
+export interface Tally {
+  runs: number;
+  bad: number;
 }
 
 export interface UsualDay {
   days: number;
+  /** More past days are still being collected. */
+  filling: boolean;
   trains: Record<string, Usual>;
+}
+
+/** One link in the chain of trains behind a delay, the user's own train first. */
+export interface Cause {
+  /** HH:MM and place it set off from. */
+  time: string;
+  from: string;
+  /** What went wrong on this train. */
+  lost: { minutes: number; where: string } | null;
+  /** It started late because the train before it (the next link) arrived late. */
+  inherited: number | null;
+  reason: string | null;
 }
 
 export type LiveErrorCode =

@@ -1,12 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { summarise } from "../lib/history/usual.ts";
+import { perTrip, perYear, readTicket } from "../lib/cost.ts";
+import { dayScores, delayOdds, rankDays, verdict } from "../lib/history/odds.ts";
+import { type PastDay, summarise } from "../lib/history/usual.ts";
 import { canClaim, type Journey, settle, stats } from "../lib/journeys.ts";
 import { addDays, isWeekday } from "../lib/live/clock.ts";
-import { lastTrain, planB } from "../lib/live/planb.ts";
+import { tellStory, traceStep } from "../lib/live/detective.ts";
+import { whenToLeave } from "../lib/live/leave.ts";
+import { weighUp } from "../lib/live/options.ts";
+import { firstInTrouble, lastTrain } from "../lib/live/planb.ts";
 import { progress } from "../lib/live/progress.ts";
 import { type DayTrain, incomingId, type RttService, toIncoming } from "../lib/live/rtt.ts";
-import type { Stop, Train } from "../lib/live/types.ts";
+import type { Stop, Train, Usual } from "../lib/live/types.ts";
 import { isHomeward, readRoute, swapDirection } from "../lib/route.ts";
 import { cathedralSide, glareSide, sun } from "../lib/seat.ts";
 
@@ -44,22 +49,19 @@ test("a manual swap lasts until the next half day, or for good without auto", ()
 });
 
 test("keeps settings saved by the first version", () => {
-  assert.deepEqual(readRoute({ from: "DHM", to: "LDS", operator: "" }), { home: "DHM", work: "LDS", operator: "", auto: true });
+  assert.deepEqual(readRoute({ from: "DHM", to: "LDS", operator: "" }), { home: "DHM", work: "LDS", operator: "", auto: true, walkHome: 0, walkWork: 0 });
 });
 
-test("plan B is the first to arrive, whichever company", () => {
+test("only the user's first train counts as trouble", () => {
   const off = train("a", 5, 65, 0, { cancelled: true });
-  const slow = train("b", 20, 95);
-  const fast = train("c", 30, 85, 0, { operatorCode: "GR" });
-  const found = planB([off, slow, fast], "TP", NOW)!;
-  assert.deepEqual([found.problem.id, found.plan?.id], ["a", "c"]);
-  assert.equal(planB([slow, fast], "TP", NOW), null);
-  assert.equal(planB([off], "TP", NOW)!.plan, null);
-});
-
-test("plan B can be to wait for a late train", () => {
-  const late = train("a", 5, 65, 12);
-  assert.equal(planB([late, train("b", 40, 100)], "TP", NOW)!.plan, late);
+  const late = train("b", 5, 65, 10);
+  const fine = train("c", 30, 85, 0, { operatorCode: "GR" });
+  assert.equal(firstInTrouble([off, fine], "TP", NOW), off);
+  assert.equal(firstInTrouble([late, fine], "", NOW), late);
+  assert.equal(firstInTrouble([fine, train("d", 40, 90, 20)], "", NOW), null);
+  assert.equal(firstInTrouble([off, fine], "GR", NOW), null);
+  assert.deepEqual(weighUp(off, [off], NOW), []);
+  assert.equal(weighUp(late, [late, train("e", 40, 100)], NOW)[0].train, late); // Waiting can win.
 });
 
 test("last train skips cancelled ones and says which", () => {
@@ -112,12 +114,107 @@ test("works out the knock-on from a late incoming train", () => {
   assert.equal(incomingId(left), null);
 });
 
-test("learns the usual platform and length per train", () => {
-  const day = (platform: string | null, carriages: number | null): DayTrain[] => [{
-    time: "07:00", operatorCode: "TP", operatorName: "", platform, carriages, cancelled: false, arrivedLate: 0,
-  }];
-  const usual = summarise([day("3", 5), day("3", 10), day("4", 10), day(null, null)]);
-  assert.deepEqual(usual, { days: 4, trains: { "07:00 TP": { runs: 3, platform: "3", platformRuns: 2, carriages: 10 } } });
+const past = (date: string, over: Partial<DayTrain> = {}): PastDay => ({
+  date,
+  trains: [{ time: "07:00", operatorCode: "TP", operatorName: "", platform: "3", carriages: 10, cancelled: false, arrivedLate: 0, ...over }],
+});
+
+test("learns each train's usual platform, length and record", () => {
+  const usual = summarise([
+    past("2026-12-15", { arrivedLate: 10 }), // Tuesday
+    past("2026-12-16", { carriages: 5 }),
+    past("2026-12-17", { platform: "4", arrivedLate: 9 }),
+    past("2026-12-18", { platform: null, carriages: null, cancelled: true, arrivedLate: null }),
+    past("2026-12-21", { arrivedLate: null }), // Never recorded, so no evidence either way.
+  ]);
+  assert.deepEqual(usual["07:00 TP"], {
+    runs: 4, platform: "3", platformRuns: 3, carriages: 10,
+    reliability: { 2: { runs: 1, bad: 1 }, 3: { runs: 1, bad: 0 }, 4: { runs: 1, bad: 0 }, 5: { runs: 1, bad: 1 } },
+  });
+});
+
+const usualWith = (reliability: Usual["reliability"]): Usual =>
+  ({ runs: 9, platform: "3", platformRuns: 9, carriages: 10, reliability });
+const lateInbound = { from: "Leeds", at: "Newcastle", late: 20, arrives: at(20), knockOn: 8 };
+
+test("delay odds use the same weekday once there are enough, and today's incoming train", () => {
+  const t = train("a", 30, 90);
+  const few = usualWith({ 1: { runs: 3, bad: 0 }, 2: { runs: 3, bad: 3 } });
+  assert.deepEqual(delayOdds(t, few, null, 2), { level: "risky", text: "10+ min late or cancelled on 3 of the last 6 weekdays." });
+  const many = usualWith({ 1: { runs: 9, bad: 9 }, 2: { runs: 9, bad: 0 } });
+  assert.deepEqual(delayOdds(t, many, null, 2), { level: "good", text: "No bad delays on the last 9 Tuesdays." });
+  assert.equal(delayOdds(t, many, lateInbound, 2)?.level, "risky");
+  assert.equal(delayOdds(t, usualWith({ 2: { runs: 3, bad: 3 } }), null, 2), null);
+  assert.equal(delayOdds(t, undefined, null, 2), null);
+  assert.equal(delayOdds(train("a", 30, 90, 6), many, null, 2), null);
+});
+
+test("ranks weekdays from mornings out and afternoons back, for the chosen company", () => {
+  const each = (bad: number) => usualWith({ 1: { runs: 4, bad }, 2: { runs: 4, bad: 0 }, 3: { runs: 4, bad: 1 }, 4: { runs: 4, bad: 1 }, 5: { runs: 4, bad: 1 } });
+  const out = { days: 20, filling: false, trains: { "07:00 TP": each(4), "07:10 GR": each(0), "17:00 TP": each(0) } };
+  const back = { days: 20, filling: false, trains: { "17:05 TP": each(4), "08:00 TP": each(0) } };
+  const scores = dayScores(out, back, "TP");
+  assert.deepEqual(scores[0], { weekday: 1, name: "Monday", runs: 8, bad: 8 });
+  assert.deepEqual([rankDays(scores)![0].name, rankDays(scores)![4].name], ["Tuesday", "Monday"]);
+  assert.equal(verdict(rankDays(scores)!), "Tuesday has been the most reliable, Monday the least.");
+  const even = [1, 2, 3].map((weekday) => ({ weekday, name: `D${weekday}`, runs: 10, bad: 1 }));
+  assert.equal(verdict(even), "No single day stands out.");
+  assert.match(verdict([...even, { ...even[0], name: "Tuesday", bad: 5 }]), /^Avoid Tuesday/);
+  assert.equal(rankDays(dayScores(out, { ...back, trains: {} }, "TP")), null);
+});
+
+test("says when to set off, and how fast once that has passed", () => {
+  const pace = (leaves: number, late = 0) => whenToLeave(train("a", leaves, 99, late), 10, NOW)?.pace;
+  const early = whenToLeave(train("a", 30, 99, 5), 10, NOW)!;
+  assert.deepEqual([early.pace, early.by, early.extra], ["wait", at(23), 5]);
+  assert.equal(pace(12), "go");
+  assert.equal(pace(9), "brisk");
+  assert.equal(pace(6), "run");
+  assert.equal(pace(5), "missed");
+  assert.equal(pace(5, 10), "wait");
+  assert.equal(whenToLeave(train("a", 30, 99), 0, NOW), null);
+  assert.equal(whenToLeave(train("a", 200, 260), 10, NOW), null);
+});
+
+test("weighs up waiting, the same company and the quickest", () => {
+  const problem = train("late", 0, 60, 40);
+  const other = train("lner", 10, 70, 0, { operatorCode: "GR", operatorName: "LNER" });
+  const next = train("next", 30, 90);
+  const options = weighUp(problem, [problem, other, next], NOW);
+  assert.deepEqual(options.map((o) => [o.train.id, o.behind, o.claim, o.otherCompany, o.quickest]), [
+    ["lner", 10, false, true, true], ["next", 30, true, false, false], ["late", 40, true, false, false],
+  ]);
+  const gone = train("x", 0, 60, 0, { cancelled: true });
+  assert.deepEqual(weighUp(gone, [gone, next], NOW).map((o) => o.train.id), ["next"]);
+});
+
+test("traces a delay to where the time was lost", () => {
+  const call = (name: string, planned: number, late: number, happened = true) => ({
+    ...stop(name, planned, happened), name,
+    arrival: { planned: at(planned), live: at(planned + late), happened },
+    departure: { planned: at(planned), live: at(planned + late), happened },
+  });
+  const late = { reason: null, stops: [call("Leeds", -60, 12), call("York", -30, 13)] };
+  assert.equal(traceStep(late, true)?.inherited, 12);
+  assert.deepEqual(traceStep(late, false)?.lost, { minutes: 12, where: "before leaving Leeds" });
+  const onWay = { reason: "Signal fault", stops: [call("Hull", -90, 0), call("Leeds", -60, 1), call("York", -30, 12), call("Durham", 30, 40, false)] };
+  const found = traceStep(onWay, true)!;
+  assert.deepEqual(found.lost, { minutes: 11, where: "between Leeds and York" });
+  assert.deepEqual(tellStory([traceStep(late, true)!, found]), [
+    "Your train starts at Leeds, 12 min late, because the train that forms it was late.",
+    "The 05:30 from Hull lost 11 min between Leeds and York.",
+    "Signal fault",
+  ]);
+  assert.deepEqual(tellStory([traceStep({ reason: null, stops: [call("Hull", -9, 1)] }, true)!]), []);
+});
+
+test("works out the cost of a trip and a year", () => {
+  assert.equal(perTrip({ kind: "day", price: 20, daysPerWeek: 3 }), 10);
+  assert.equal(perTrip({ kind: "flexi", price: 160, daysPerWeek: 2 }), 10);
+  assert.equal(perTrip({ kind: "week", price: 100, daysPerWeek: 5 }), 10);
+  assert.equal(perYear({ kind: "week", price: 100, daysPerWeek: 5 }), 4600);
+  assert.equal(perYear({ kind: "year", price: 5000, daysPerWeek: 2 }), 5000);
+  assert.equal(readTicket({ kind: "day", price: 0, daysPerWeek: 5 }), null);
 });
 
 const trip = (daysAgo: number, over: Partial<Journey> = {}): Journey => ({

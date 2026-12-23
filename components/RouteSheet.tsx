@@ -1,9 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { operators, stations, type Option } from "@/lib/stations";
+import { operators, stationName, stations, type Option } from "@/lib/stations";
 import type { Route } from "@/lib/route";
 import { Sheet } from "./Sheet";
+
+const minutes = (typed: string) => Math.max(0, Math.round(Number(typed)) || 0);
 
 function Picker({
   label,
@@ -61,6 +63,18 @@ export function RouteSheet({
           <input type="checkbox" checked={draft.auto}
             onChange={(e) => setDraft({ ...draft, auto: e.target.checked })} />
           Show trains home from midday
+        </label>
+        <label className="field">
+          <span>Minutes to walk to {stationName(draft.home)}</span>
+          <input type="number" inputMode="numeric" min="0" max="120" placeholder="Not set"
+            value={draft.walkHome || ""}
+            onChange={(e) => setDraft({ ...draft, walkHome: minutes(e.target.value) })} />
+        </label>
+        <label className="field">
+          <span>Minutes to walk to {stationName(draft.work)}</span>
+          <input type="number" inputMode="numeric" min="0" max="120" placeholder="Not set"
+            value={draft.walkWork || ""}
+            onChange={(e) => setDraft({ ...draft, walkWork: minutes(e.target.value) })} />
         </label>
         {same && <p className="field-error" role="alert">Choose two different stations.</p>}
         <button type="submit" className="primary" disabled={same}>Save route</button>
