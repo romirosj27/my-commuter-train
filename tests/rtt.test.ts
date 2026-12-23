@@ -58,8 +58,8 @@ test("flags a train that runs but skips the destination", () => {
 test("reports platform changes only when planned and actual differ", () => {
   const platform = (planned: string | null, actual: string | null) =>
     toTrains([service({ locationMetadata: { platform: { planned, actual } } })], [])[0].platform;
-  assert.deepEqual(platform("3", "4"), { name: "4", changed: true });
-  assert.deepEqual(platform("3", null), { name: "3", changed: false });
+  assert.deepEqual(platform("3", "4"), { name: "4", changed: true, confirmed: true });
+  assert.deepEqual(platform("3", null), { name: "3", changed: false, confirmed: false });
   assert.equal(platform(null, null), null);
 });
 

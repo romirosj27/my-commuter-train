@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { LiveErrorCode } from "@/lib/live/types";
 
-const POLL_MS = 60_000;
 
 export interface LiveError {
   code: LiveErrorCode | "offline";
@@ -28,7 +27,7 @@ const read = <T,>(key: string): T | null => {
  * Polls a live endpoint while the app is on screen, and again as soon as it returns to the
  * foreground. The last good answer is kept on the phone so a signal drop never blanks the screen.
  */
-export function useLive<T>(url: string | null) {
+export function useLive<T>(url: string | null, every = 60_000) {
   const [state, setState] = useState<State<T>>({ url: null, data: null, error: null });
   const [loading, setLoading] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -74,7 +73,7 @@ export function useLive<T>(url: string | null) {
     };
 
     const tick = () => {
-      if (document.visibilityState === "visible" && Date.now() - last >= POLL_MS) load();
+      if (document.visibilityState === "visible" && Date.now() - last >= every) load();
     };
     const reconnect = () => load();
 
@@ -88,7 +87,7 @@ export function useLive<T>(url: string | null) {
       document.removeEventListener("visibilitychange", tick);
       window.removeEventListener("online", reconnect);
     };
-  }, [url, attempt]);
+  }, [url, attempt, every]);
 
   const refresh = useCallback(() => setAttempt((n) => n + 1), []);
   const current = state.url === url;

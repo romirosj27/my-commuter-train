@@ -1,6 +1,7 @@
 /** Decides what is worth an email. No I/O here, so every rule can be tested. */
 import { best, hhmm, lateBy } from "../live/format.ts";
-import type { Train } from "../live/types";
+import { isTrouble } from "../live/planb.ts";
+import type { Incoming, Train } from "../live/types";
 
 /** What the user was last told (or first saw) about today's train. */
 export interface AlertState {
@@ -10,6 +11,8 @@ export interface AlertState {
   /** Minutes late in the last email; 0 if no delay has been reported. */
   late: number;
   platform: string | null;
+  /** Told that the train's previous trip is running late. */
+  warned?: boolean;
 }
 
 export const NOTHING_SENT: AlertState = {
@@ -30,7 +33,7 @@ const DELAY_STEP = 5;
 /** After a delay email, recovering this much matters: the train may leave before you expect. */
 const RECOVERY_STEP = 3;
 
-export function decide(train: Train | null, before: AlertState, toName: string) {
+export function decide(train: Train | null, before: AlertState, toName: string, incoming: Incoming | null = null) {
   const changes: Change[] = [];
   const state = { ...before };
 
@@ -87,6 +90,17 @@ export function decide(train: Train | null, before: AlertState, toName: string) 
     }
   }
 
+  // Only useful before the delay shows up on the train itself.
+  if (incoming && incoming.knockOn >= DELAY_STEP && state.late === 0 && !before.warned) {
+    state.warned = true;
+    changes.push({
+      headline: "may leave late",
+      detail:
+        `It's still on its way from ${incoming.from} and reaches ${incoming.at} at ` +
+        `${hhmm(incoming.arrives)}. Expect a delay of around ${incoming.knockOn} min.`,
+    });
+  }
+
   if (train.platform) {
     const { name, changed } = train.platform;
     if (before.platform ? name !== before.platform : changed) {
@@ -141,8 +155,9 @@ export function writeEmail(
     );
   }
   if (alternatives.length) {
+    // They come quickest first, so the first is Plan B when the usual train is in trouble.
     lines.push(
-      "Other trains:\n" +
+      (!train || isTrouble(train) ? "Plan B, quickest first:\n" : "Other trains:\n") +
         alternatives
           .map((t) => {
             const arrives = t.arrival ? `, arrives ${hhmm(best(t.arrival))}` : "";

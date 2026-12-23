@@ -13,7 +13,7 @@ export const metadata: Metadata = {
   title: "My Commuter Train",
   description: "Live times, platforms and delays for your train.",
   appleWebApp: { capable: true, title: "My Train", statusBarStyle: "default" },
-  icons: { apple: "/apple-touch-icon.png" },
+  icons: { apple: "/apple-touch-icon-v2.png" },
 };
 
 export const viewport: Viewport = {

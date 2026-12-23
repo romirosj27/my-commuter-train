@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type AlertState, decide, NOTHING_SENT, parseWatches, writeEmail } from "../lib/alerts/decide.ts";
+import { claimNote, tomorrowNote } from "../lib/alerts/notes.ts";
+import type { DayTrain } from "../lib/live/rtt.ts";
 import type { Train } from "../lib/live/types.ts";
 
 const train = (late: number | null = 0, over: Partial<Train> = {}): Train => ({
@@ -11,8 +13,8 @@ const train = (late: number | null = 0, over: Partial<Train> = {}): Train => ({
     live: late === null ? null : new Date(Date.parse("2026-07-01T06:00:00Z") + late * 60_000).toISOString(),
     happened: false,
   },
-  arrival: null, platform: { name: "3", changed: false },
-  cancelled: false, arrivalCancelled: false, reason: null, atPlatform: false, ...over,
+  arrival: null, platform: { name: "3", changed: false, confirmed: true },
+  cancelled: false, arrivalCancelled: false, reason: null, atPlatform: false, carriages: null, ...over,
 });
 
 /** Runs a morning of checks and returns the headlines each one would email. */
@@ -46,7 +48,7 @@ test("reports a cancellation once, and a reinstatement", () => {
 });
 
 test("reports platform changes, including back again", () => {
-  const plat = (name: string, changed: boolean) => train(0, { platform: { name, changed } });
+  const plat = (name: string, changed: boolean) => train(0, { platform: { name, changed, confirmed: true } });
   assert.deepEqual(run(plat("3", false), plat("4", true), plat("4", true), plat("3", false)),
     [[], ["now from platform 4"], [], ["now from platform 3"]]);
   assert.deepEqual(run(plat("4", true)), [["now from platform 4"]]);
@@ -75,5 +77,39 @@ test("email gives UK times and other trains", () => {
   const email = writeEmail({ from: "NCL", to: "YRK", time: "07:00" }, { from: "Newcastle", to: "York" },
     [{ headline: "cancelled", detail: "Shortage of train crew" }], train(null, { cancelled: true }), [train(20)], "https://x.test");
   assert.equal(email.subject, "07:00 Newcastle to York: cancelled");
-  assert.match(email.text, /Shortage of train crew[\s\S]*07:20 TransPennine Express/);
+  assert.match(email.text, /Shortage of train crew[\s\S]*Plan B[\s\S]*07:20 TransPennine Express/);
+});
+
+test("warns once about a late incoming train, and not on top of a reported delay", () => {
+  const incoming = { from: "Liverpool", at: "Newcastle", late: 15, arrives: "2026-07-01T06:06:00.000Z", knockOn: 11 };
+  const first = decide(train(), NOTHING_SENT, "York", incoming);
+  assert.deepEqual(first.changes.map((c) => c.headline), ["may leave late"]);
+  assert.deepEqual(decide(train(), first.state, "York", incoming).changes, []);
+  assert.deepEqual(decide(train(8), NOTHING_SENT, "York", incoming).changes.map((c) => c.headline), ["8 min late"]);
+  assert.deepEqual(decide(train(), NOTHING_SENT, "York", { ...incoming, knockOn: 2 }).changes, []);
+});
+
+const dayTrain = (time: string, over: Partial<DayTrain> = {}): DayTrain => ({
+  time, operatorCode: "TP", operatorName: "TransPennine Express", platform: null,
+  carriages: null, cancelled: false, arrivedLate: null, ...over,
+});
+
+test("evening check mentions claims only past the company's limit", () => {
+  const note = (over: Partial<DayTrain>) => claimNote(dayTrain("07:00", over), "07:00 to York");
+  assert.equal(note({ arrivedLate: 14 }), null);
+  assert.match(note({ arrivedLate: 15 })!, /15 min late/);
+  assert.equal(note({ arrivedLate: 15, operatorCode: "GR" }), null);
+  assert.match(note({ cancelled: true })!, /cancelled/);
+  assert.equal(note({}), null);
+});
+
+test("evening check spots tomorrow's missing or cancelled train and lists ones near it", () => {
+  const near = [dayTrain("06:10"), dayTrain("06:52"), dayTrain("07:30"), dayTrain("09:00")];
+  assert.equal(tomorrowNote([dayTrain("07:00")], "07:00", "07:00 to York"), null);
+  const note = tomorrowNote(near, "07:00", "07:00 to York")!;
+  assert.match(note, /isn't in tomorrow's timetable/);
+  assert.match(note, /06:10[\s\S]*06:52[\s\S]*07:30/);
+  assert.doesNotMatch(note, /09:00/);
+  assert.match(tomorrowNote([dayTrain("07:00", { cancelled: true })], "07:00", "x")!, /cancelled/);
+  assert.match(tomorrowNote([], "07:00", "x")!, /No direct trains/);
 });

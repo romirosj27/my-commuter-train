@@ -3,6 +3,15 @@
 A phone app showing live times, platforms, delays and cancellations for your train. It opens on
 Newcastle to York with TransPennine Express; tap **Change route** for anything else.
 
+- **Right direction:** shows trains to work in the morning and home from midday.
+- **Plan B:** when your train is in trouble, the quickest other way there, whichever company.
+- **Early warning:** says when the train that becomes yours is running late.
+- **Live journey:** next stop, countdown and a "get ready" screen, with a link others can follow.
+- **My trips:** tracks trains you say you're on, flags possible Delay Repay claims, and keeps
+  streaks and badges. Stored on the phone only.
+- **Small things:** last train guard, usual platform, short train warning, where to stand and which
+  side to sit.
+
 It is an installable web app (Next.js), with live data from the
 [Realtime Trains API](https://realtimetrains.github.io/api-specification/).
 
@@ -12,6 +21,12 @@ It is an installable web app (Next.js), with live data from the
    non-commercial use and allows up to 10 requests a minute.
 2. Set it as `RTT_TOKEN`, in `.env.local` for development and in your host's environment variables
    when deployed. Never expose it to the browser: Realtime Trains revokes tokens found in user apps.
+
+3. Open `/api/live/status` on your site to check the token and see what your plan unlocks.
+
+Early warnings need a plan with detailed mode, and carriage counts need one with train allocations.
+Without them those features stay hidden. Usual platforms and lengths build up in MongoDB one past
+day at a time, so they appear after the app has been open for a few minutes.
 
 `MONGODB_URI` must also be set for `npm run build`, because `pages/api/trains` and the alerts use it.
 
@@ -35,7 +50,12 @@ RTT_BASE_URL=http://localhost:4010 RTT_TOKEN=mock-refresh npm run dev
 
 On weekdays, from 90 minutes before each usual train, the app emails you if it is cancelled, 5 or
 more minutes late, changes platform, stops calling at your station or is missing from the live
-times. It emails again only when something changes.
+times. It also warns you when the train that becomes yours is running late, and suggests a Plan B.
+It emails again only when something changes.
+
+Around 9pm it checks tomorrow's trains against your usual ones, and tells you if today's were late
+enough for Delay Repay. It stays quiet when there is nothing to report. To run it on demand, send
+the request below with `?evening=1`.
 
 Set these where the app is hosted, for the production deployment:
 
@@ -71,4 +91,7 @@ Open the deployed (https) address on your phone, then:
 - `app/api/live/`: the endpoints the app calls
 - `lib/live/rtt.ts`: Realtime Trains sign-in, caching and data mapping
 - `lib/stations.ts`: stations and train companies you can pick
+- `lib/live/planb.ts`, `lib/live/progress.ts`: choosing trains and following a journey
+- `lib/history/`: what each train usually does
+- `lib/journeys.ts`: trips, claims and badges. Claim limits per company are in `lib/stations.ts`
 - `lib/alerts/`: when to email, and what it says

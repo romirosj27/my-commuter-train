@@ -1,9 +1,12 @@
-import { best } from "@/lib/live/format";
-import { getBoard, LiveError, toInstant } from "@/lib/live/rtt";
+import { isWeekday, londonDate } from "@/lib/live/clock";
+import { quickest } from "@/lib/live/planb";
+import { getBoard, getIncoming, LiveError, toInstant } from "@/lib/live/rtt";
+import type { Train } from "@/lib/live/types";
 import { stationName, stations } from "@/lib/stations";
-import { type AlertState, decide, NOTHING_SENT, parseWatches, type Watch, writeEmail } from "./decide";
-import type { MongoClient } from "mongodb";
+import { decide, NOTHING_SENT, parseWatches, type Watch, writeEmail } from "./decide";
 import { sendEmail } from "./email";
+import { eveningCheck } from "./evening";
+import { stateCollection } from "./state";
 
 const MINUTE = 60_000;
 /** Start looking this long before the timetabled departure, and stop this long after it. */
@@ -12,23 +15,22 @@ const LOOK_BEHIND = 60 * MINUTE;
 /** Restricted tokens only see 60 minutes ahead, so absence means nothing earlier than this. */
 const MISSING_WITHIN = 45 * MINUTE;
 
-const londonDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" });
-
-interface StateDoc extends AlertState {
-  _id: string;
-  updatedAt: Date;
-}
-
-async function stateCollection() {
-  // Imported on demand because connecting starts as soon as the module loads.
-  const mongo = await import("@/lib/mongo");
-  const client: MongoClient = await mongo.default;
-  return client.db("data").collection<StateDoc>("alertState");
+/** Up to three catchable trains, the soonest to arrive first. */
+function alternativesTo(train: Train | null, trains: Train[], now: number): Train[] {
+  let left = trains.filter((t) => t !== train);
+  const found: Train[] = [];
+  while (found.length < 3) {
+    const best = quickest(left, now);
+    if (!best) break;
+    found.push(best);
+    left = left.filter((t) => t !== best);
+  }
+  return found;
 }
 
 async function checkOne(watch: Watch, appUrl: string): Promise<string> {
   const now = Date.now();
-  const day = londonDate.format(now);
+  const day = londonDate(now);
   const planned = Date.parse(toInstant(`${day}T${watch.time}:00`)!);
   const label = `${watch.from}-${watch.to} ${watch.time}`;
   if (now < planned - LOOK_AHEAD || now > planned + LOOK_BEHIND) return `${label}: not due`;
@@ -43,54 +45,55 @@ async function checkOne(watch: Watch, appUrl: string): Promise<string> {
 
   const states = await stateCollection();
   const _id = `${day} ${label}`;
-  const before = (await states.findOne({ _id })) ?? NOTHING_SENT;
+  const before = { ...NOTHING_SENT, ...(await states.findOne({ _id })) };
   const names = { from: stationName(watch.from), to: stationName(watch.to) };
-  const { state, changes } = decide(train, before, names.to);
+  // A bonus check: never let it hold up a real alert.
+  const incoming =
+    train && !train.cancelled ? await getIncoming(train.id).catch(() => null) : null;
+  const { state, changes } = decide(train, before, names.to, incoming);
 
   if (changes.length) {
-    const alternatives = board.trains
-      .filter(
-        (t) =>
-          t !== train &&
-          !t.cancelled &&
-          !t.arrivalCancelled &&
-          !t.departure.happened &&
-          Date.parse(best(t.departure) ?? "") > now,
-      )
-      .slice(0, 3);
+    const alternatives = alternativesTo(train, board.trains, now);
     await sendEmail(writeEmail(watch, names, changes, train, alternatives, appUrl));
   }
   // Saved only after the email has gone, so a failed send is retried on the next check.
-  const { missing, cancelled, skipsStop, late, platform } = state;
+  const { missing, cancelled, skipsStop, late, platform, warned = false } = state;
   await states.updateOne(
     { _id },
-    { $set: { missing, cancelled, skipsStop, late, platform, updatedAt: new Date() } },
+    { $set: { missing, cancelled, skipsStop, late, platform, warned, updatedAt: new Date() } },
     { upsert: true },
   );
   return `${label}: ${changes.length ? "email sent" : "no change"}`;
 }
 
-/** Checks each watched train, Monday to Friday. Throws only for problems that need fixing. */
-export async function checkAlerts(appUrl: string): Promise<string[]> {
+const transient = (error: unknown) =>
+  error instanceof LiveError && ["rate_limited", "upstream"].includes(error.code);
+
+/**
+ * Checks each watched train on weekdays, and runs the evening check. Throws only for problems
+ * that need fixing: the feed being busy or briefly down fixes itself by the next check.
+ */
+export async function checkAlerts(appUrl: string, forceEvening = false): Promise<string[]> {
   const watches = parseWatches(process.env.ALERT_TRAINS ?? "", (code) =>
     stations.some((s) => s.code === code),
   );
   if (!watches.length) throw new Error("ALERT_TRAINS is not set, so there is no train to watch.");
 
-  const weekday = new Date(londonDate.format(Date.now())).getUTCDay();
-  if (weekday === 0 || weekday === 6) return ["No checks at weekends"];
-
   const results: string[] = [];
-  for (const watch of watches) {
+  const attempt = async (label: string, job: () => Promise<string>) => {
     try {
-      results.push(await checkOne(watch, appUrl));
+      results.push(await job());
     } catch (error) {
-      // The feed being busy or briefly down fixes itself; the next check will try again.
-      const passing =
-        error instanceof LiveError && ["rate_limited", "upstream"].includes(error.code);
-      if (!passing) throw error;
-      results.push(`${watch.from}-${watch.to} ${watch.time}: live feed unavailable`);
+      if (!transient(error)) throw error;
+      results.push(`${label}: live feed unavailable`);
+    }
+  };
+
+  if (isWeekday(londonDate(Date.now())) && !forceEvening) {
+    for (const watch of watches) {
+      await attempt(`${watch.from}-${watch.to} ${watch.time}`, () => checkOne(watch, appUrl));
     }
   }
+  await attempt("Evening check", () => eveningCheck(watches, appUrl, forceEvening));
   return results;
 }

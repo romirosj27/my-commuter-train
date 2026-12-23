@@ -4,8 +4,10 @@
  *
  * Server only: RTT revokes tokens that are shipped inside a user-facing app.
  */
+import { addDays, londonDate, londonTime } from "./clock.ts";
+import { best, lateBy } from "./format.ts";
 import type {
-  Board, CallTime, LiveErrorCode, Platform, Stop, Train, TrainDetail,
+  Board, CallTime, Incoming, LiveErrorCode, Platform, Stop, Train, TrainDetail,
 } from "./types";
 
 // ---- The parts of the RTT response we use -------------------------------------------------
@@ -36,6 +38,7 @@ interface RttCall {
   };
   locationMetadata?: {
     platform?: { planned?: string | null; actual?: string | null } | null;
+    numberOfVehicles?: number | null;
   } | null;
 }
 
@@ -62,7 +65,13 @@ export interface RttLineUpService extends RttCall {
 
 export interface RttService {
   scheduleMetadata: RttSchedule;
-  locations?: (RttCall & { location?: RttPlace })[];
+  locations?: (RttCall & {
+    location?: RttPlace;
+    associatedServices?: {
+      associationData?: { associationType?: string };
+      scheduleMetadata?: RttSchedule;
+    }[] | null;
+  })[];
   reasons?: RttReason[] | null;
 }
 
@@ -92,7 +101,12 @@ function toTime(t?: RttTime | null): CallTime | null {
 function toPlatform(call?: RttCall): Platform | null {
   const { planned, actual } = call?.locationMetadata?.platform ?? {};
   const name = actual || planned;
-  return name ? { name, changed: Boolean(actual && planned && actual !== planned) } : null;
+  if (!name) return null;
+  return {
+    name,
+    changed: Boolean(actual && planned && actual !== planned),
+    confirmed: Boolean(actual),
+  };
 }
 
 const isRemoved = (call: RttCall) =>
@@ -156,6 +170,7 @@ export function toTrains(departures: RttLineUpService[], arrivals: RttLineUpServ
         atPlatform: ["AT_PLATFORM", "DEPART_PREPARING", "DEPART_READY"].includes(
           s.temporalData?.status ?? "",
         ),
+        carriages: s.locationMetadata?.numberOfVehicles || null,
       }];
     })
     .sort((a, b) => leaves(a).localeCompare(leaves(b)));
@@ -188,6 +203,63 @@ export function toDetail(service: RttService): Omit<TrainDetail, "fetchedAt" | "
     stops,
   };
 }
+
+/** Shortest time allowed to turn a train round, unless the timetable itself allows less. */
+const TURNROUND_MINUTES = 5;
+
+export function incomingId(service: RttService): string | null {
+  const before = service.locations?.[0]?.associatedServices?.find(
+    (a) => a.associationData?.associationType === "FORM_FROM",
+  );
+  return before?.scheduleMetadata ? trainId(before.scheduleMetadata) : null;
+}
+
+/** Works out whether the train that forms this one will be back in time. */
+export function toIncoming(own: RttService, before: RttService): Incoming | null {
+  const start = toTime(own.locations?.[0]?.temporalData?.departure);
+  const end = toTime(before.locations?.at(-1)?.temporalData?.arrival);
+  const arrives = best(end);
+  if (!start?.planned || start.happened || !end || !arrives) return null;
+
+  const minutes = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / 60_000;
+  const allowed = end.planned
+    ? Math.min(TURNROUND_MINUTES, Math.max(0, minutes(end.planned, start.planned)))
+    : TURNROUND_MINUTES;
+  return {
+    from: before.locations?.[0]?.location?.description ?? "its last trip",
+    at: own.locations?.[0]?.location?.description ?? "its first station",
+    late: lateBy(end),
+    arrives,
+    knockOn: Math.max(0, Math.round(minutes(start.planned, arrives) + allowed)),
+  };
+}
+
+export interface DayTrain {
+  /** Timetabled departure, UK time, HH:MM. */
+  time: string;
+  operatorCode: string;
+  operatorName: string;
+  /** Only the platform actually used. */
+  platform: string | null;
+  carriages: number | null;
+  cancelled: boolean;
+  /** Minutes late on arrival, or null if it hasn't arrived or wasn't recorded. */
+  arrivedLate: number | null;
+}
+
+export const toDay = (trains: Train[]): DayTrain[] =>
+  trains
+    .filter((t) => t.departure.planned)
+    .map((t) => ({
+      time: londonTime(Date.parse(t.departure.planned!)),
+      operatorCode: t.operatorCode,
+      operatorName: t.operatorName,
+      platform: t.platform?.confirmed ? t.platform.name : null,
+      carriages: t.carriages,
+      cancelled: t.cancelled || t.arrivalCancelled,
+      arrivedLate: t.arrival?.happened ? lateBy(t.arrival) : null,
+    }))
+    .sort((a, b) => a.time.localeCompare(b.time));
 
 // ---- Talking to RTT -----------------------------------------------------------------------
 
@@ -269,6 +341,10 @@ async function get<T>(path: string, params: Record<string, string>): Promise<T |
 
 const HOUR = 3_600_000;
 let wideWindowAllowed = true;
+let detailedRefusedUntil = 0;
+
+const isRefusal = (error: unknown) =>
+  error instanceof LiveError && [400, 401, 403].includes(error.httpStatus ?? 0);
 
 async function lineUp(params: Record<string, string>): Promise<RttLineUpService[]> {
   const body = await get<{ services?: RttLineUpService[] }>("/gb-nr/location", params);
@@ -292,9 +368,7 @@ async function lineUpAround(
         timeWindow: String((hoursAhead + 1) * 60),
       });
     } catch (error) {
-      const refused =
-        error instanceof LiveError && [400, 401, 403].includes(error.httpStatus ?? 0);
-      if (!refused) throw error;
+      if (!isRefusal(error)) throw error;
     }
   }
   const parts = await Promise.all(
@@ -354,14 +428,88 @@ export async function getBoard(from: string, to: string): Promise<Board> {
   };
 }
 
-export async function getTrain(id: string): Promise<TrainDetail> {
+/** Detailed mode adds the links between trains. It needs a paid plan, so fall back without it. */
+async function fetchService(id: string): Promise<RttService> {
   const [identity, departureDate] = id.split(":");
-  const { value, at, stale } = await cached(`train:${id}`, 55_000, async () => {
-    const body = await get<{ service?: RttService }>("/gb-nr/service", { identity, departureDate });
-    if (!body?.service) {
-      throw new LiveError("not_found", "Realtime Trains has no details for this train.");
+  const load = (extra: Record<string, string>) =>
+    get<{ service?: RttService }>("/gb-nr/service", { identity, departureDate, ...extra });
+
+  let body: { service?: RttService } | null;
+  if (Date.now() < detailedRefusedUntil) {
+    body = await load({});
+  } else {
+    try {
+      body = await load({ detailed: "true" });
+    } catch (error) {
+      if (!isRefusal(error)) throw error;
+      body = await load({});
+      detailedRefusedUntil = Date.now() + HOUR;
     }
-    return toDetail(body.service);
+  }
+  if (!body?.service) {
+    throw new LiveError("not_found", "Realtime Trains has no details for this train.");
+  }
+  return body.service;
+}
+
+const service = (id: string, ttl = 55_000) =>
+  cached(`train:${id}`, ttl, () => fetchService(id));
+
+export async function getTrain(id: string): Promise<TrainDetail> {
+  const { value, at, stale } = await service(id);
+  return { ...toDetail(value), fetchedAt: new Date(at).toISOString(), stale };
+}
+
+/** Null when the train has already set off or RTT doesn't link it to an earlier one. */
+export async function getIncoming(id: string): Promise<Incoming | null> {
+  const own = await service(id, 170_000);
+  const before = incomingId(own.value);
+  if (!before || own.value.locations?.[0]?.temporalData?.departure?.realtimeActual) return null;
+  return toIncoming(own.value, (await service(before, 110_000)).value);
+}
+
+/** Every remaining train until the small hours, for finding the last one. */
+export async function getRestOfDay(from: string, to: string): Promise<{ trains: Train[] }> {
+  const { value } = await cached(`rest:${from}:${to}`, 5 * 60_000, () => {
+    const now = Date.now();
+    const today = londonDate(now);
+    const early = londonTime(now) < "03:30";
+    const end = Date.parse(toInstant(`${early ? today : addDays(today, 1)}T03:30:00`)!);
+    const minutes = Math.min(1439, Math.max(1, Math.round((end - now) / 60_000)));
+    return lineUp({
+      code: from,
+      filterTo: to,
+      timeFrom: new Date(now).toISOString(),
+      timeWindow: String(minutes),
+    });
   });
-  return { ...value, fetchedAt: new Date(at).toISOString(), stale };
+  return { trains: toTrains(value, []) };
+}
+
+/** One whole day on a route: past days show what happened, future ones what is planned. */
+export async function getDay(from: string, to: string, date: string): Promise<DayTrain[]> {
+  const { value } = await cached(`day:${from}:${to}:${date}`, 10 * 60_000, async () => {
+    const day = { timeFrom: toInstant(`${date}T00:00:00`)!, timeWindow: "1439" };
+    const departures = await lineUp({ code: from, filterTo: to, ...day });
+    const arrivals = await lineUp({ code: to, filterFrom: from, ...day });
+    return toDay(toTrains(departures, arrivals));
+  });
+  return value;
+}
+
+export async function getStatus() {
+  const { value } = await cached("status", 10 * 60_000, () =>
+    get<{ credentials?: { entitlements?: string[]; historyRestrictToDays?: number } }>(
+      "/api/info",
+      {},
+    ),
+  );
+  const has = (name: string) =>
+    (value?.credentials?.entitlements ?? []).some((e) => e.startsWith(name));
+  return {
+    connected: true,
+    earlyWarnings: has("allowDetailed"),
+    carriages: has("allowAllocations"),
+    historyDays: value?.credentials?.historyRestrictToDays ?? null,
+  };
 }
