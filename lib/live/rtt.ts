@@ -5,9 +5,10 @@
  * Server only: RTT revokes tokens that are shipped inside a user-facing app.
  */
 import { addDays, londonDate, londonTime } from "./clock.ts";
+import { type Trip, traceStep } from "./detective.ts";
 import { best, lateBy } from "./format.ts";
 import type {
-  Board, CallTime, Incoming, LiveErrorCode, Platform, Stop, Train, TrainDetail,
+  Board, CallTime, Cause, Incoming, LiveErrorCode, Platform, Stop, Train, TrainDetail,
 } from "./types";
 
 // ---- The parts of the RTT response we use -------------------------------------------------
@@ -466,6 +467,29 @@ export async function getIncoming(id: string): Promise<Incoming | null> {
   const before = incomingId(own.value);
   if (!before || own.value.locations?.[0]?.temporalData?.departure?.realtimeActual) return null;
   return toIncoming(own.value, (await service(before, 110_000)).value);
+}
+
+/** Follows a delay back from train to train. Stops at the first train that lost the time itself. */
+export async function getCauses(id: string): Promise<Cause[]> {
+  const MOST_TRAINS = 4; // Each costs a request.
+  const causes: Cause[] = [];
+  let next: string | null = id;
+  while (next && causes.length < MOST_TRAINS) {
+    let raw: RttService;
+    try {
+      raw = (await service(next, causes.length ? 5 * 60_000 : 55_000)).value;
+    } catch (error) {
+      if (!causes.length) throw error;
+      break; // Show the part of the story we have.
+    }
+    const trip: Trip = toDetail(raw);
+    const before = incomingId(raw);
+    const step = traceStep(trip, Boolean(before));
+    if (!step) break;
+    causes.push(step);
+    next = step.inherited ? before : null;
+  }
+  return causes;
 }
 
 /** Every remaining train until the small hours, for finding the last one. */

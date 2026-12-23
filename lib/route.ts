@@ -7,6 +7,9 @@ export interface Route {
   operator: string;
   /** Show the way home from midday. */
   auto: boolean;
+  /** Minutes on foot (or however they travel) to each station; 0 if not set. */
+  walkHome: number;
+  walkWork: number;
 }
 
 /** A tap on the swap button. It lasts until the next half day, or for good if `auto` is off. */
@@ -15,7 +18,7 @@ export interface Swap {
   homeward: boolean;
 }
 
-export const DEFAULT_ROUTE: Route = { home: "NCL", work: "YRK", operator: "TP", auto: true };
+export const DEFAULT_ROUTE: Route = { home: "NCL", work: "YRK", operator: "TP", auto: true, walkHome: 0, walkWork: 0 };
 
 const halfDay = (route: Route, now: number) =>
   route.auto ? `${londonDate(now)} ${londonTime(now) < "12:00" ? "am" : "pm"}` : "always";
@@ -41,5 +44,7 @@ export function readRoute(saved: unknown): Route {
     work,
     operator: s.operator ?? DEFAULT_ROUTE.operator,
     auto: s.auto ?? DEFAULT_ROUTE.auto,
+    walkHome: s.walkHome ?? 0,
+    walkWork: s.walkWork ?? 0,
   };
 }

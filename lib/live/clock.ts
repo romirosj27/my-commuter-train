@@ -17,5 +17,6 @@ export function addDays(date: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-export const isWeekday = (date: string) =>
-  ![0, 6].includes(new Date(`${date}T12:00:00Z`).getUTCDay());
+/** 0 (Sunday) to 6. */
+export const weekdayOf = (date: string) => new Date(`${date}T12:00:00Z`).getUTCDay();
+export const isWeekday = (date: string) => ![0, 6].includes(weekdayOf(date));

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { BsBroadcast, BsTicketPerforated, BsTrainFront } from "react-icons/bs";
+import { BsBarChart, BsBroadcast, BsTicketPerforated, BsTrainFront } from "react-icons/bs";
 import { currentJourney } from "@/lib/journeys";
 import { journeyPath } from "./share";
 
@@ -26,6 +26,7 @@ export function Nav() {
     { href: "/", at: "/", name: "Trains", Icon: BsTrainFront },
     ...(onBoard ? [{ href: onBoard, at: "/journey", name: "On board", Icon: BsBroadcast }] : []),
     { href: "/trips", at: "/trips", name: "My trips", Icon: BsTicketPerforated },
+    { href: "/commute", at: "/commute", name: "Commute", Icon: BsBarChart },
   ];
   return (
     <nav className="tabs" aria-label="Main">

@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { BsChatDots, BsShare } from "react-icons/bs";
 import { addJourney } from "@/lib/journeys";
-import { best, duration, hhmm } from "@/lib/live/format";
+import { best, duration, hhmm, lateBy } from "@/lib/live/format";
 import { runs } from "@/lib/live/planb";
 import { whereIsIt } from "@/lib/live/progress";
 import type { Train, TrainDetail } from "@/lib/live/types";
@@ -17,6 +17,7 @@ import { Sheet } from "./Sheet";
 import { journeyPath, runningText, share } from "./share";
 import { Stops } from "./Stops";
 import { useLive } from "./useLive";
+import { Why } from "./Why";
 
 function seatTips(train: Train, from: string, to: string): string[] {
   const tips: string[] = [];
@@ -43,6 +44,7 @@ export function TrainSheet({ train, from, to, onClose }: {
     `/api/live/train?id=${encodeURIComponent(train.id)}`,
   );
   const reason = data?.reason ?? train.reason;
+  const late = Math.max(lateBy(train.departure) ?? 0, lateBy(train.arrival) ?? 0);
   const tips = seatTips(train, from, to);
   const text = runningText(from, to, train.departure, train.arrival);
 
@@ -77,6 +79,7 @@ export function TrainSheet({ train, from, to, onClose }: {
         />
       )}
       {reason && <Notice bad={!runs(train)}>{reason}</Notice>}
+      {runs(train) && late >= 3 && <Why id={train.id} />}
 
       <div className="actions">
         <button type="button" className="primary" onClick={track}>

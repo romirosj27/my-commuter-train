@@ -25,18 +25,12 @@ export function quickest(trains: Train[], now: number): Train | null {
 
 export const isTrouble = (t: Train) => !runs(t) || (lateBy(t.departure) ?? 0) >= BAD_DELAY;
 
-export interface PlanB {
-  problem: Train;
-  /** Null when nothing else is running soon; the same as `problem` when waiting is quickest. */
-  plan: Train | null;
-}
-
-/** Looks at the user's first train and, if it is in trouble, finds the quickest way there. */
-export function planB(trains: Train[], operator: string, now: number): PlanB | null {
+/** The user's first train, if it is in trouble. */
+export function firstInTrouble(trains: Train[], operator: string, now: number): Train | null {
   const first = trains
     .filter((t) => upcoming(t, now) && (!operator || t.operatorCode === operator))
     .sort((a, b) => (a.departure.planned ?? "").localeCompare(b.departure.planned ?? ""))[0];
-  return first && isTrouble(first) ? { problem: first, plan: quickest(trains, now) } : null;
+  return first && isTrouble(first) ? first : null;
 }
 
 /** The last train still running, and any later ones that were cancelled. */

@@ -1,3 +1,4 @@
+import { getUsual } from "@/lib/history/store";
 import { isWeekday, londonDate } from "@/lib/live/clock";
 import { quickest } from "@/lib/live/planb";
 import { getBoard, getIncoming, LiveError, toInstant } from "@/lib/live/rtt";
@@ -94,6 +95,10 @@ export async function checkAlerts(appUrl: string, forceEvening = false): Promise
       await attempt(`${watch.from}-${watch.to} ${watch.time}`, () => checkOne(watch, appUrl));
     }
   }
+  // A quiet minute's work towards usual platforms and delay odds. Never worth failing over.
+  const { from, to } = watches[Math.floor(Date.now() / 60_000) % watches.length];
+  await getUsual(from, to).catch((error) => console.error("History not updated:", error));
+
   await attempt("Evening check", () => eveningCheck(watches, appUrl, forceEvening));
   return results;
 }

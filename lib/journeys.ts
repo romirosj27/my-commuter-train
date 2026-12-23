@@ -17,6 +17,8 @@ export interface Journey {
   /** Minutes late on arrival. */
   late: number | null;
   claimed: boolean;
+  /** Pounds paid back, once the user has entered it. */
+  refund?: number;
 }
 
 const KEY = "journeys";
@@ -104,6 +106,7 @@ export function stats(journeys: Journey[]) {
     trips: done.length,
     streak,
     minutesLost: done.reduce((sum, j) => sum + Math.max(0, j.late ?? 0), 0),
+    moneyBack: journeys.reduce((sum, j) => sum + (j.refund ?? 0), 0),
     badges,
   };
 }

@@ -129,7 +129,20 @@ export default function Trips() {
             <li key={trip.id} className="trip">
               <h3>{day(trip.departs)}, {hhmm(trip.departs)} to {stationName(trip.to)}</h3>
               <p className={canClaim(trip) ? "late" : undefined}>{outcome(trip)}</p>
-              {trip.claimed && <p className="status">Claimed</p>}
+              {trip.claimed && (
+                <>
+                  <p className="status">Claimed</p>
+                  <label className="refund">
+                    Paid back £
+                    <input type="number" inputMode="decimal" min="0" step="0.01"
+                      defaultValue={trip.refund}
+                      onBlur={(e) => {
+                        const refund = Math.max(0, Number(e.target.value)) || undefined;
+                        change(trip.id, (j) => ({ ...j, refund }));
+                      }} />
+                  </label>
+                </>
+              )}
               {canClaim(trip) && !trip.claimed && (
                 <Claim trip={trip}
                   onClaimed={() => change(trip.id, (j) => ({ ...j, claimed: true }))} />

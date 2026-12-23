@@ -5,15 +5,18 @@ import { BsArrowDownUp, BsArrowRepeat, BsPencil } from "react-icons/bs";
 import { Line } from "@/components/Line";
 import { Nav } from "@/components/Nav";
 import { Notice } from "@/components/Notice";
-import { EarlyWarning, LastTrain, PlanBNotice } from "@/components/Notices";
+import { Choices, EarlyWarning, LastTrain, LeaveBy } from "@/components/Notices";
 import { RouteSheet } from "@/components/RouteSheet";
 import { TrainSheet } from "@/components/TrainSheet";
 import { useLive } from "@/components/useLive";
+import { useUsual } from "@/components/useUsual";
+import { delayOdds } from "@/lib/history/odds";
 import { usualKey } from "@/lib/history/usual";
-import { isWeekday, londonDate, londonTime } from "@/lib/live/clock";
+import { isWeekday, londonDate, londonTime, weekdayOf } from "@/lib/live/clock";
 import { best, countdown, duration, hhmm, lateBy, punctuality } from "@/lib/live/format";
-import { planB, runs, upcoming } from "@/lib/live/planb";
-import type { Board, Train, Usual, UsualDay } from "@/lib/live/types";
+import { whenToLeave } from "@/lib/live/leave";
+import { firstInTrouble, runs, upcoming } from "@/lib/live/planb";
+import type { Board, Incoming, Train, Usual } from "@/lib/live/types";
 import { DEFAULT_ROUTE, isHomeward, readRoute, type Route, type Swap, swapDirection } from "@/lib/route";
 import { readStand, STAND } from "@/lib/stand";
 import { operators, stationName } from "@/lib/stations";
@@ -36,9 +39,13 @@ function arrivalText(train: Train, to: string): string {
 /** Enough past runs for "usually" to mean something. */
 const ENOUGH_RUNS = 3;
 
-function NextTrain({ train, usual, from, to, now, onOpen }: {
+const ODDS = { risky: "Risky.", mixed: "Fairly reliable.", good: "Reliable." };
+
+function NextTrain({ train, usual, incoming, walk, from, to, now, onOpen }: {
   train: Train;
   usual?: Usual;
+  incoming: Incoming | null;
+  walk: number;
   from: string;
   to: string;
   now: number;
@@ -51,6 +58,8 @@ function NextTrain({ train, usual, from, to, now, onOpen }: {
       : null;
   const short = train.carriages && usual?.carriages && train.carriages < usual.carriages;
   const late = lateBy(train.departure);
+  const odds = delayOdds(train, usual, incoming, weekdayOf(londonDate(now)));
+  const leave = whenToLeave(train, walk, now);
   return (
     <button type="button" className="next" onClick={onOpen}>
       <span className="next-count">
@@ -86,7 +95,9 @@ function NextTrain({ train, usual, from, to, now, onOpen }: {
       ) : (
         <span>{arrivalText(train, to)}</span>
       )}
+      {leave && <LeaveBy leave={leave} />}
       <span className="next-more">
+        {odds && <span><b>{ODDS[odds.level]}</b> {odds.text}</span>}
         <span>{train.operatorName} to {train.terminus}</span>
         {usualPlatform && <span>{usualPlatform}</span>}
         {stand && <span>Stand towards {STAND[stand]} for {stationName(to)}</span>}
@@ -166,10 +177,7 @@ export default function Home() {
   const weekday = isWeekday(londonDate(now));
 
   const { data, error, loading, refresh } = useLive<Board>(route && `/api/live/board?${query}`);
-  const { data: usual } = useLive<UsualDay>(
-    route && weekday ? `/api/live/history?${query}` : null,
-    600_000,
-  );
+  const { data: usual } = useUsual(from, to, Boolean(route && weekday));
 
   const changeRoute = (next: Route) => {
     setRoute(next);
@@ -189,10 +197,15 @@ export default function Home() {
     (t) => upcoming(t, now) && (!shown.operator || t.operatorCode === shown.operator),
   );
   const next = trains.find(runs);
+  const { data: inbound } = useLive<{ incoming: Incoming | null }>(
+    next ? `/api/live/incoming?id=${encodeURIComponent(next.id)}` : null,
+    120_000,
+  );
+  const incoming = inbound?.incoming ?? null;
   const rest = trains.filter((t) => t !== next);
   const open = all.find((t) => t.id === openId);
   const company = operators.find((o) => o.code === shown.operator)?.name;
-  const rescue = planB(all, shown.operator, now);
+  const problem = firstInTrouble(all, shown.operator, now);
   const old = data && (error || data.stale);
 
   return (
@@ -217,6 +230,8 @@ export default function Home() {
             <NextTrain
               train={next}
               usual={usual?.trains[usualKey(hhmm(next.departure.planned), next.operatorCode)]}
+              incoming={incoming}
+              walk={homeward ? shown.walkWork : shown.walkHome}
               from={from}
               to={to}
               now={now}
@@ -261,10 +276,11 @@ export default function Home() {
           </Notice>
         )}
 
-        {rescue && (
-          <PlanBNotice found={rescue} operator={shown.operator} to={to} onOpen={setOpenId} />
+        {problem && (
+          <Choices problem={problem} trains={all} to={to} toWork={!homeward} now={now}
+            onOpen={setOpenId} />
         )}
-        {next && <EarlyWarning key={next.id} train={next} />}
+        {next && <EarlyWarning train={next} incoming={incoming} />}
         {route && evening && <LastTrain from={from} to={to} operator={shown.operator} now={now} />}
 
         {rest.length > 0 && (

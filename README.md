@@ -4,7 +4,14 @@ A phone app showing live times, platforms, delays and cancellations for your tra
 Newcastle to York with TransPennine Express; tap **Change route** for anything else.
 
 - **Right direction:** shows trains to work in the morning and home from midday.
-- **Plan B:** when your train is in trouble, the quickest other way there, whichever company.
+- **Is it worth waiting?** When your train is in trouble: wait, take another train or work from home,
+  with arrival times and whether you may be able to claim.
+- **Delay odds:** the train's record on past weekdays, and whether its incoming train is late today.
+- **When to set off:** the latest time to leave, including the extra minutes when your train is late.
+  Add your walking times under **Change route**.
+- **Delay detective:** tap a late train, then **Why is it late?**, to trace the delay back through
+  earlier trains.
+- **Commute:** the most reliable day to go in, and what each trip costs. Stored on the phone only.
 - **Early warning:** says when the train that becomes yours is running late.
 - **Live journey:** next stop, countdown and a "get ready" screen, with a link others can follow.
 - **My trips:** tracks trains you say you're on, flags possible Delay Repay claims, and keeps
@@ -92,6 +99,8 @@ Open the deployed (https) address on your phone, then:
 - `lib/live/rtt.ts`: Realtime Trains sign-in, caching and data mapping
 - `lib/stations.ts`: stations and train companies you can pick
 - `lib/live/planb.ts`, `lib/live/progress.ts`: choosing trains and following a journey
-- `lib/history/`: what each train usually does
+- `lib/live/{options,leave,detective}.ts`: choices when things go wrong, when to set off, and causes
+- `lib/history/`: what each train usually does, delay odds and the best day to travel
+- `lib/cost.ts`: ticket sums
 - `lib/journeys.ts`: trips, claims and badges. Claim limits per company are in `lib/stations.ts`
 - `lib/alerts/`: when to email, and what it says
