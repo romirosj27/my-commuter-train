@@ -1,33 +1,28 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { BsArrowDownUp, BsArrowRepeat } from "react-icons/bs";
-import { RouteSheet, type Route } from "@/components/RouteSheet";
+import { EarlyWarning, LastTrain, PlanBNotice } from "@/components/Notices";
+import { RouteSheet } from "@/components/RouteSheet";
 import { TrainSheet } from "@/components/TrainSheet";
 import { useLive } from "@/components/useLive";
+import { usualKey } from "@/lib/history/usual";
+import { isWeekday, londonDate, londonTime } from "@/lib/live/clock";
 import { best, countdown, duration, hhmm, lateBy, punctuality } from "@/lib/live/format";
-import type { Board, Train } from "@/lib/live/types";
+import { planB, runs, upcoming } from "@/lib/live/planb";
+import type { Board, Train, Usual, UsualDay } from "@/lib/live/types";
+import { DEFAULT_ROUTE, isHomeward, readRoute, type Route, type Swap, swapDirection } from "@/lib/route";
+import { readStand, STAND } from "@/lib/stand";
 import { operators, stationName } from "@/lib/stations";
 
-const DEFAULT_ROUTE: Route = { from: "NCL", to: "YRK", operator: "TP" };
-const ROUTE_KEY = "route";
-
-function loadRoute(): Route {
+const load = (key: string) => {
   try {
-    const saved = JSON.parse(localStorage.getItem(ROUTE_KEY) ?? "null");
-    if (saved?.from && saved?.to) return { ...DEFAULT_ROUTE, ...saved };
+    return JSON.parse(localStorage.getItem(key) ?? "null");
   } catch {
-    // Unreadable settings: fall back to the default commute.
+    return null; // Unreadable settings: fall back to the defaults.
   }
-  return DEFAULT_ROUTE;
-}
-
-/** Still catchable: not recorded as gone, and not more than two minutes past its latest time. */
-function upcoming(train: Train, now: number): boolean {
-  const leaves = best(train.departure);
-  if (train.departure.happened || !leaves) return false;
-  return Date.parse(leaves) > now - 2 * 60_000;
-}
+};
 
 function arrivalText(train: Train, to: string): string {
   if (train.arrivalCancelled) return `No longer stops at ${stationName(to)}`;
@@ -36,12 +31,23 @@ function arrivalText(train: Train, to: string): string {
   return `Arrives ${hhmm(best(train.arrival))}${took ? `, ${took}` : ""}`;
 }
 
-function NextTrain({ train, to, now, onOpen }: {
+/** Enough past runs for "usually" to mean something. */
+const ENOUGH_RUNS = 3;
+
+function NextTrain({ train, usual, from, to, now, onOpen }: {
   train: Train;
+  usual?: Usual;
+  from: string;
   to: string;
   now: number;
   onOpen: () => void;
 }) {
+  const stand = readStand(from, to, train.operatorCode);
+  const usualPlatform =
+    !train.platform?.confirmed && usual?.platform && usual.runs >= ENOUGH_RUNS
+      ? `Usually platform ${usual.platform}, ${usual.platformRuns} of the last ${usual.runs} times`
+      : null;
+  const short = train.carriages && usual?.carriages && train.carriages < usual.carriages;
   const late = lateBy(train.departure);
   return (
     <button type="button" className="next" onClick={onOpen}>
@@ -60,10 +66,15 @@ function NextTrain({ train, to, now, onOpen }: {
         {late ? `, was ${hhmm(train.departure.planned)}` : ""}
       </span>
       {train.platform?.changed && <span className="next-alert">Platform changed</span>}
-      <span className={train.arrivalCancelled ? "next-alert" : undefined}>
-        {arrivalText(train, to)}
-      </span>
+      {usualPlatform && <span>{usualPlatform}</span>}
+      {short && (
+        <span className="next-alert">
+          Short train: {train.carriages} carriages, usually {usual.carriages}
+        </span>
+      )}
+      <span>{arrivalText(train, to)}</span>
       <span>{train.operatorName} to {train.terminus}</span>
+      {stand && <span>Stand towards {STAND[stand]} for {stationName(to)}</span>}
     </button>
   );
 }
@@ -100,36 +111,56 @@ function TrainRow({ train, to, onOpen }: { train: Train; to: string; onOpen: () 
 
 export default function Home() {
   const [route, setRoute] = useState<Route | null>(null);
+  const [swap, setSwap] = useState<Swap | null>(null);
   const [now, setNow] = useState(0);
   const [editing, setEditing] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
 
   // Saved settings and the clock only exist in the browser, so read them after hydration.
   useEffect(() => {
-    setRoute(loadRoute());
+    setRoute(readRoute(load("route")));
+    setSwap(load("swap"));
     setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 5_000);
     return () => clearInterval(timer);
   }, []);
 
-  const { data, error, loading, refresh } = useLive<Board>(
-    route && `/api/live/board?from=${route.from}&to=${route.to}`,
+  const shown = route ?? DEFAULT_ROUTE;
+  const homeward = route ? isHomeward(route, swap, now) : false;
+  const [from, to] = homeward ? [shown.work, shown.home] : [shown.home, shown.work];
+  const query = `from=${from}&to=${to}`;
+  const clock = londonTime(now);
+  const evening = clock >= "18:00" || clock < "03:30";
+  const weekday = isWeekday(londonDate(now));
+
+  const { data, error, loading, refresh } = useLive<Board>(route && `/api/live/board?${query}`);
+  const { data: usual } = useLive<UsualDay>(
+    route && weekday ? `/api/live/history?${query}` : null,
+    600_000,
   );
 
   const changeRoute = (next: Route) => {
     setRoute(next);
-    localStorage.setItem(ROUTE_KEY, JSON.stringify(next));
+    setSwap(null);
+    localStorage.setItem("route", JSON.stringify(next));
+    localStorage.removeItem("swap");
     setEditing(false);
   };
+  const flip = () => {
+    const next = swapDirection(shown, swap, now);
+    setSwap(next);
+    localStorage.setItem("swap", JSON.stringify(next));
+  };
 
-  const shown = route ?? DEFAULT_ROUTE;
-  const trains = (data?.trains ?? []).filter(
+  const all = data?.trains ?? [];
+  const trains = all.filter(
     (t) => upcoming(t, now) && (!shown.operator || t.operatorCode === shown.operator),
   );
-  const next = trains.find((t) => !t.cancelled && !t.arrivalCancelled);
+  const next = trains.find(runs);
   const rest = trains.filter((t) => t !== next);
-  const open = data?.trains.find((t) => t.id === openId);
+  const open = all.find((t) => t.id === openId);
   const company = operators.find((o) => o.code === shown.operator)?.name;
+  const rescue = planB(all, shown.operator, now);
   const old = data && (error || data.stale);
 
   return (
@@ -138,9 +169,9 @@ export default function Home() {
         <div className="route">
           <button type="button" className="route-name" onClick={() => setEditing(true)}>
             <h1>
-              {stationName(shown.from)}
+              {stationName(from)}
               <br />
-              to {stationName(shown.to)}
+              to {stationName(to)}
             </h1>
             <span>Change route</span>
           </button>
@@ -148,14 +179,21 @@ export default function Home() {
             type="button"
             className="icon-button"
             aria-label="Swap direction"
-            onClick={() => changeRoute({ ...shown, from: shown.to, to: shown.from })}
+            onClick={flip}
           >
             <BsArrowDownUp aria-hidden />
           </button>
         </div>
 
         {next ? (
-          <NextTrain train={next} to={shown.to} now={now} onOpen={() => setOpenId(next.id)} />
+          <NextTrain
+            train={next}
+            usual={usual?.trains[usualKey(hhmm(next.departure.planned), next.operatorCode)]}
+            from={from}
+            to={to}
+            now={now}
+            onOpen={() => setOpenId(next.id)}
+          />
         ) : (
           <p className="front-message" role="status">
             {data
@@ -178,12 +216,18 @@ export default function Home() {
         </p>
       )}
 
+      {rescue && (
+        <PlanBNotice found={rescue} operator={shown.operator} to={to} onOpen={setOpenId} />
+      )}
+      {next && <EarlyWarning key={next.id} train={next} />}
+      {route && evening && <LastTrain from={from} to={to} operator={shown.operator} now={now} />}
+
       {rest.length > 0 && (
         <section aria-labelledby="later">
           <h2 id="later">{next ? "Other trains" : "Trains"}</h2>
           <ul className="rows">
             {rest.map((t) => (
-              <TrainRow key={t.id} train={t} to={shown.to} onOpen={() => setOpenId(t.id)} />
+              <TrainRow key={t.id} train={t} to={to} onOpen={() => setOpenId(t.id)} />
             ))}
           </ul>
         </section>
@@ -194,6 +238,7 @@ export default function Home() {
           <BsArrowRepeat aria-hidden className={loading ? "spin" : undefined} />
           {data ? `Updated ${hhmm(data.fetchedAt)}` : "Refresh"}
         </button>
+        <Link href="/trips" className="text-button">My trips</Link>
         <p>
           Live data from{" "}
           <a href="https://www.realtimetrains.co.uk" target="_blank" rel="noreferrer">
@@ -206,7 +251,7 @@ export default function Home() {
         <RouteSheet route={shown} onSave={changeRoute} onClose={() => setEditing(false)} />
       )}
       {open && (
-        <TrainSheet train={open} from={shown.from} to={shown.to} onClose={() => setOpenId(null)} />
+        <TrainSheet train={open} from={from} to={to} onClose={() => setOpenId(null)} />
       )}
     </main>
   );

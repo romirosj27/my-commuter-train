@@ -11,6 +11,8 @@ export interface CallTime {
 export interface Platform {
   name: string;
   changed: boolean;
+  /** False while this is only the timetabled platform. */
+  confirmed: boolean;
 }
 
 export interface Train {
@@ -29,6 +31,8 @@ export interface Train {
   arrivalCancelled: boolean;
   reason: string | null;
   atPlatform: boolean;
+  /** Null when the plan or the operator doesn't provide it. */
+  carriages: number | null;
 }
 
 export interface Board {
@@ -55,6 +59,30 @@ export interface TrainDetail {
   headcode: string | null;
   reason: string | null;
   stops: Stop[];
+}
+
+/** The train that turns round to become the user's train. */
+export interface Incoming {
+  from: string;
+  /** Where it turns round, which is where the user's train starts. */
+  at: string;
+  late: number | null;
+  arrives: string;
+  /** Minutes late the user's train is likely to start because of it. */
+  knockOn: number;
+}
+
+/** What usually happens to one train, keyed in `UsualDay.trains` by usualKey(). */
+export interface Usual {
+  runs: number;
+  platform: string | null;
+  platformRuns: number;
+  carriages: number | null;
+}
+
+export interface UsualDay {
+  days: number;
+  trains: Record<string, Usual>;
 }
 
 export type LiveErrorCode =

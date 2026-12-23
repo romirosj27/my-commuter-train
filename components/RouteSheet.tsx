@@ -2,14 +2,8 @@
 
 import { useState } from "react";
 import { operators, stations, type Option } from "@/lib/stations";
+import type { Route } from "@/lib/route";
 import { Sheet } from "./Sheet";
-
-export interface Route {
-  from: string;
-  to: string;
-  /** Operator code, or "" for any operator. */
-  operator: string;
-}
 
 function Picker({
   label,
@@ -46,7 +40,7 @@ export function RouteSheet({
   onClose: () => void;
 }) {
   const [draft, setDraft] = useState(route);
-  const same = draft.from === draft.to;
+  const same = draft.home === draft.work;
 
   return (
     <Sheet title="Your route" onClose={onClose}>
@@ -56,13 +50,18 @@ export function RouteSheet({
           if (!same) onSave(draft);
         }}
       >
-        <Picker label="From" value={draft.from} options={stations}
-          onChange={(from) => setDraft({ ...draft, from })} />
-        <Picker label="To" value={draft.to} options={stations}
-          onChange={(to) => setDraft({ ...draft, to })} />
+        <Picker label="Home station" value={draft.home} options={stations}
+          onChange={(home) => setDraft({ ...draft, home })} />
+        <Picker label="Work station" value={draft.work} options={stations}
+          onChange={(work) => setDraft({ ...draft, work })} />
         <Picker label="Train company" value={draft.operator}
           options={[{ code: "", name: "Any company" }, ...operators]}
           onChange={(operator) => setDraft({ ...draft, operator })} />
+        <label className="check">
+          <input type="checkbox" checked={draft.auto}
+            onChange={(e) => setDraft({ ...draft, auto: e.target.checked })} />
+          Show trains home from midday
+        </label>
         {same && <p className="field-error" role="alert">Choose two different stations.</p>}
         <button type="submit" className="primary" disabled={same}>Save route</button>
       </form>

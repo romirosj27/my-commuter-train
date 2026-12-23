@@ -2,20 +2,23 @@
 // For development without a token:
 //   npm run mock
 //   RTT_BASE_URL=http://localhost:4010 RTT_TOKEN=mock-refresh npm run dev
-// MOCK_NARROW=1 refuses custom time windows, as a restricted token may.
+// MOCK_NARROW=1 refuses custom time windows, as a restricted token may, and detailed mode.
 import http from "node:http";
 
 const STOPS = [["NCL", "Newcastle", 0], ["DHM", "Durham", 12], ["DAR", "Darlington", 29], ["NTR", "Northallerton", 41], ["YRK", "York", 62], ["LDS", "Leeds", 88], ["MCV", "Manchester Victoria", 145], ["LIV", "Liverpool Lime Street", 185]];
 const minute = 60_000;
 const start = Math.floor(Date.now() / minute) * minute;
 const TRAINS = [
+  { id: "P09999", op: ["TP", "TransPennine Express"], head: "9M05", leaves: -110, late: 24, plat: ["3", "3"] },
   { id: "P10001", op: ["TP", "TransPennine Express"], head: "9M07", leaves: -20, late: 0, plat: ["3", "3"] },
   { id: "P10002", op: ["TP", "TransPennine Express"], head: "9M09", leaves: 8, late: 4, plat: ["3", "4"], reason: ["DELAY", "Late incoming train", "This train is delayed by the late arrival of an earlier train"] },
   { id: "G20001", op: ["GR", "LNER"], head: "1E15", leaves: 21, late: 0, plat: ["2", "2"] },
   { id: "P10003", op: ["TP", "TransPennine Express"], head: "9M11", leaves: 38, late: 0, plat: ["3", null], cancelled: true, reason: ["CANCEL", "Train crew", "This train is cancelled because of a shortage of train crew"] },
-  { id: "P10004", op: ["TP", "TransPennine Express"], head: "9M13", leaves: 68, late: 0, plat: ["3", null] },
+  { id: "P10004", op: ["TP", "TransPennine Express"], head: "9M13", leaves: 68, late: 0, plat: ["3", null], cars: 5, from: { id: "P00004", late: 22, turnround: 9 } },
   { id: "P10005", op: ["TP", "TransPennine Express"], head: "9M15", leaves: 98, late: 11, plat: ["4", null] },
 ];
+// Trains whose last trip feeds one above. They end at Newcastle.
+const FEEDERS = TRAINS.filter((t) => t.from).map((t) => ({ ...t, ...t.from }));
 const iso = (t) => new Date(t).toISOString();
 
 function time(t, offset) {
@@ -39,14 +42,26 @@ function call(t, i) {
       displayAs: t.cancelled ? "CANCELLED" : "CALL",
       status: null,
     },
-    locationMetadata: { platform: { planned: t.plat[0], actual: i ? null : t.plat[1] } },
+    locationMetadata: { platform: { planned: t.plat[0], actual: i ? null : t.plat[1] }, numberOfVehicles: t.cars ?? 10 },
   };
 }
-const meta = (t) => ({
-  uniqueIdentity: `gb-nr:${t.id}:${iso(start).slice(0, 10)}`, namespace: "gb-nr", identity: t.id,
-  departureDate: iso(start).slice(0, 10), operator: { code: t.op[0], name: t.op[1] },
+const meta = (t, date = iso(start).slice(0, 10)) => ({
+  uniqueIdentity: `gb-nr:${t.id}:${date}`, namespace: "gb-nr", identity: t.id, departureDate: date, operator: { code: t.op[0], name: t.op[1] },
   modeType: "TRAIN", inPassengerService: true, trainReportingIdentity: t.head,
 });
+/** Any other day: the same trains, all run on time from platform 3 with 10 carriages. */
+function otherDay(t, i, days) {
+  const usual = { ...t, late: 0, cancelled: false, cars: 10, plat: ["3", days < 0 ? "3" : null] };
+  const shifted = JSON.parse(JSON.stringify(call(usual, i)), (key, value) =>
+    typeof value === "string" && /^\d{4}-.*Z$/.test(value) ? iso(Date.parse(value) + days * 1440 * minute) : value);
+  for (const time of [shifted.temporalData.arrival, shifted.temporalData.departure]) {
+    if (!time) continue;
+    delete time.realtimeForecast;
+    delete time.realtimeActual;
+    if (days < 0) time.realtimeActual = time.scheduleAdvertised;
+  }
+  return shifted;
+}
 const reasons = (t) => t.reason ? [{ type: t.reason[0], shortText: t.reason[1], longText: t.reason[2] }] : [];
 
 http.createServer((req, res) => {
@@ -65,6 +80,10 @@ http.createServer((req, res) => {
   }
   if (auth !== "Bearer mock-access" && auth !== "Bearer mock-longlife") return reply(401, { error: "Invalid token" });
 
+  if (url.pathname === "/api/info") {
+    const entitlements = process.env.MOCK_NARROW ? [] : ["allowDetailed", "allowAllocationsPassenger"];
+    return reply(200, { api_version: "2026-04-09", credentials: { entitlements, historyRestriction: true, historyRestrictToDays: 14 } });
+  }
   if (url.pathname === "/gb-nr/location") {
     if (process.env.MOCK_NARROW && q.has("timeWindow")) return reply(403, { error: "Not entitled" });
     const at = STOPS.findIndex((s) => s[0] === q.get("code"));
@@ -73,6 +92,14 @@ http.createServer((req, res) => {
     if (at < 0 || to <= at || from >= at) return reply(204);
     const begin = q.has("timeFrom") ? Date.parse(q.get("timeFrom")) : Date.now();
     const end = begin + Number(q.get("timeWindow") ?? 60) * minute;
+    const days = Math.round((Date.parse(iso(begin + 60 * minute).slice(0, 10)) - Date.parse(iso(start).slice(0, 10))) / (1440 * minute));
+    if (days !== 0) {
+      const date = iso(begin + 60 * minute).slice(0, 10);
+      // Tomorrow the 09:xx-style usual train P10002 is missing, so the evening check has news.
+      const running = TRAINS.filter((t) => days < 0 || t.id !== "P10002");
+      return reply(200, { services: running.map((t) => ({ ...otherDay(t, at, days), scheduleMetadata: meta(t, date), reasons: [],
+        destination: [{ location: { description: STOPS.at(-1)[1] } }] })) });
+    }
     const services = TRAINS
       .filter((t) => { const due = start + (t.leaves + STOPS[at][2]) * minute; return due >= begin && due <= end; })
       .map((t) => ({ ...call(t, at), scheduleMetadata: meta(t), reasons: reasons(t),
@@ -80,9 +107,19 @@ http.createServer((req, res) => {
     return services.length ? reply(200, { services }) : reply(204);
   }
   if (url.pathname === "/gb-nr/service") {
+    if (process.env.MOCK_NARROW && q.has("detailed")) return reply(403, { error: "Not entitled" });
+    const feeder = FEEDERS.find((x) => x.id === q.get("identity"));
+    if (feeder) {
+      const planned = start + (feeder.leaves - feeder.turnround) * minute;
+      return reply(200, { service: { scheduleMetadata: meta(feeder), locations: [
+        { location: { description: "Liverpool Lime Street", shortCodes: ["LIV"] }, temporalData: { departure: { scheduleAdvertised: iso(planned - 185 * minute), realtimeActual: iso(planned - 175 * minute) }, scheduledCallType: "ADVERTISED_OPEN", displayAs: "CALL" } },
+        { location: { description: "Newcastle", shortCodes: ["NCL"] }, temporalData: { arrival: { scheduleAdvertised: iso(planned), realtimeForecast: iso(planned + feeder.late * minute) }, scheduledCallType: "ADVERTISED_OPEN", displayAs: "CALL" } },
+      ] } });
+    }
     const t = TRAINS.find((x) => x.id === q.get("identity"));
     return t
-      ? reply(200, { service: { scheduleMetadata: meta(t), reasons: reasons(t), locations: STOPS.map((_, i) => call(t, i)) } })
+      ? reply(200, { service: { scheduleMetadata: meta(t), reasons: reasons(t), locations: STOPS.map((_, i) => ({ ...call(t, i),
+          ...(i === 0 && t.from && q.has("detailed") && { associatedServices: [{ associationData: { associationType: "FORM_FROM", isPublic: false }, scheduleMetadata: meta(FEEDERS.find((f) => f.id === t.from.id)) }] }) })) } })
       : reply(404, { error: "Not found" });
   }
   reply(404, { error: "Not found" });

@@ -6,6 +6,8 @@ on:
   schedule:
     # Every 5 minutes, 04:00 to 22:59 UTC, Monday to Friday. Off the hour, when GitHub is busiest.
     - cron: "2-57/5 4-22 * * 1-5"
+    # Sunday evening, to look at Monday's trains.
+    - cron: "7-57/10 19-22 * * 0"
   workflow_dispatch:
     inputs:
       test:

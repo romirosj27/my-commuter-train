@@ -90,6 +90,33 @@
   .cancelled .row-time, .cancelled .stop-time, .cancelled .stop-name { color: var(--muted); text-decoration: line-through; }
   .cancelled .stop-name small { display: inline-block; color: var(--late); }
 
+  .notice b { display: block; }
+  .notice.bad { border-left: 6px solid var(--late); }
+  .notice .text-button { min-height: 2.25rem; }
+
+  .actions { display: grid; gap: .5rem; margin-top: 1rem; }
+  .actions .primary { margin-top: 0; }
+  .secondary { width: 100%; min-height: 3rem; padding: .5rem 1rem; text-align: center; font-weight: 600; border: 2px solid var(--ink); border-radius: .5rem; }
+  .tips { margin-top: 1rem; display: grid; gap: .25rem; }
+  .check { display: flex; align-items: center; gap: .75rem; min-height: 3rem; margin-top: 1rem; font-weight: 600; }
+  .check input { width: 1.5rem; height: 1.5rem; accent-color: var(--good); }
+
+  .front-top { display: flex; justify-content: space-between; align-items: center; min-height: 2.75rem; font-weight: 600; }
+  .front-top a { text-decoration: underline; text-underline-offset: 3px; padding: .5rem 0; }
+  .journey { display: grid; gap: .25rem; padding-top: 1rem; }
+  .journey h1 { font-size: 2.25rem; font-weight: 800; font-stretch: 85%; line-height: 1.05; }
+  .journey p { font-size: 1.125rem; font-weight: 600; }
+  .journey .next-time { font-size: clamp(4.5rem, 26vw, 7.5rem); }
+  .ready { background: var(--on-panel); color: var(--panel); }
+  .padded { padding: 0 1.25rem; }
+
+  .trip { padding: 1rem 0; }
+  .trip h3 { font-weight: 700; }
+  .trip .links { display: flex; flex-wrap: wrap; gap: 0 1.25rem; }
+  a.text-button { display: inline-flex; align-items: center; }
+  .badges { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
+  .badges li { padding: .375rem .75rem; background: var(--panel); color: var(--on-panel); font-weight: 600; border-radius: .375rem; }
+
   footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; padding: 1.5rem 1.25rem; color: var(--muted); font-size: .875rem; }
   footer a { text-decoration: underline; text-underline-offset: 3px; }
   .refresh { display: flex; align-items: center; gap: .5rem; min-height: 2.75rem; color: var(--ink); font-weight: 600; }

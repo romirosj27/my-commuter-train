@@ -34,14 +34,24 @@ export const stations: Option[] = [
   { code: "YRK", name: "York" },
 ];
 
-export const operators: Option[] = [
-  { code: "TP", name: "TransPennine Express" },
-  { code: "GR", name: "LNER" },
-  { code: "XC", name: "CrossCountry" },
-  { code: "NT", name: "Northern" },
-  { code: "LD", name: "Lumo" },
-  { code: "GC", name: "Grand Central" },
+export interface Operator extends Option {
+  /** Delay Repay: minutes late on arrival before you can claim, and the claim page if confirmed. */
+  claimFrom?: number;
+  claimUrl?: string;
+}
+
+export const operators: Operator[] = [
+  { code: "TP", name: "TransPennine Express", claimFrom: 15, claimUrl: "https://www.tpexpress.co.uk/help/delay-repay-compensation" },
+  { code: "GR", name: "LNER", claimFrom: 30, claimUrl: "https://www.lner.co.uk/help-and-support/delay-repay/" },
+  { code: "XC", name: "CrossCountry", claimFrom: 30, claimUrl: "https://www.crosscountrytrains.co.uk/delay-repay" },
+  { code: "NT", name: "Northern", claimFrom: 15 },
+  { code: "LD", name: "Lumo", claimFrom: 30 },
+  { code: "GC", name: "Grand Central", claimFrom: 60 },
 ];
+
+/** Unknown companies use 30 minutes, the national standard. */
+export const claimFrom = (code: string) =>
+  operators.find((o) => o.code === code)?.claimFrom ?? 30;
 
 export const stationName = (code: string) =>
   stations.find((s) => s.code === code)?.name ?? code;
