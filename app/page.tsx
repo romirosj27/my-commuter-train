@@ -15,6 +15,7 @@ import { usualKey } from "@/lib/history/usual";
 import { isWeekday, londonDate, londonTime, weekdayOf } from "@/lib/live/clock";
 import { best, countdown, duration, hhmm, lateBy, punctuality } from "@/lib/live/format";
 import { whenToLeave } from "@/lib/live/leave";
+import { boardEvery } from "@/lib/live/pace";
 import { firstInTrouble, runs, upcoming } from "@/lib/live/planb";
 import type { Board, Incoming, Train, Usual } from "@/lib/live/types";
 import { DEFAULT_ROUTE, isHomeward, readRoute, type Route, type Swap, swapDirection } from "@/lib/route";
@@ -157,6 +158,7 @@ export default function Home() {
   const [swap, setSwap] = useState<Swap | null>(null);
   const [now, setNow] = useState(0);
   const [editing, setEditing] = useState(false);
+  const [every, setEvery] = useState(60_000);
   const [openId, setOpenId] = useState<string | null>(null);
 
   // Saved settings and the clock only exist in the browser, so read them after hydration.
@@ -176,7 +178,10 @@ export default function Home() {
   const evening = clock >= "18:00" || clock < "03:30";
   const weekday = isWeekday(londonDate(now));
 
-  const { data, error, loading, refresh } = useLive<Board>(route && `/api/live/board?${query}`);
+  const { data, error, loading, refresh } = useLive<Board>(
+    route && `/api/live/board?${query}`,
+    every,
+  );
   const { data: usual } = useUsual(from, to, Boolean(route && weekday));
 
   const changeRoute = (next: Route) => {
@@ -199,9 +204,11 @@ export default function Home() {
   const next = trains.find(runs);
   const { data: inbound } = useLive<{ incoming: Incoming | null }>(
     next ? `/api/live/incoming?id=${encodeURIComponent(next.id)}` : null,
-    120_000,
+    300_000,
   );
   const incoming = inbound?.incoming ?? null;
+  const pace = boardEvery(next, now);
+  useEffect(() => setEvery(pace), [pace]);
   const rest = trains.filter((t) => t !== next);
   const open = all.find((t) => t.id === openId);
   const company = operators.find((o) => o.code === shown.operator)?.name;
