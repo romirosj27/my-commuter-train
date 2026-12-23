@@ -10,7 +10,7 @@ export function explain(error: unknown): string {
     return "The database rejected the username or password in MONGODB_URI.";
   }
   if (/ENOTFOUND|ENODATA|querySrv/i.test(`${code} ${message}`)) {
-    return "The database address in MONGODB_URI can't be found. The database may have been deleted.";
+    return "The database address in MONGODB_URI can't be found. The database may be paused or deleted.";
   }
   if (/unescaped|malformed|unable to parse/i.test(message)) {
     return "MONGODB_URI can't be read. A password with symbols such as @ or # often causes this.";
