@@ -8,6 +8,7 @@ const STATUS: Record<LiveErrorCode, number> = {
   auth: 502,
   upstream: 502,
   not_configured: 503,
+  database: 503,
 };
 
 export async function respond(load: () => Promise<unknown>): Promise<Response> {
@@ -18,7 +19,7 @@ export async function respond(load: () => Promise<unknown>): Promise<Response> {
     const known = error instanceof LiveError;
     if (!known) console.error("Live data request failed:", error);
     const code = known ? error.code : "upstream";
-    const message = known ? error.message : "Something went wrong reading the live feed.";
+    const message = known ? error.message : "Something went wrong. Trying again shortly.";
     return Response.json({ error: { code, message } }, { status: STATUS[code], headers });
   }
 }

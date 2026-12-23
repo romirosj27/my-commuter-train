@@ -29,7 +29,8 @@ It is an installable web app (Next.js), with live data from the
 2. Set it as `RTT_TOKEN`, in `.env.local` for development and in your host's environment variables
    when deployed. Never expose it to the browser: Realtime Trains revokes tokens found in user apps.
 
-3. Open `/api/live/status` on your site to check the token and see what your plan unlocks.
+3. Open `/api/live/status` on your site to check the token and database, and see what your plan
+   unlocks.
 
 Early warnings need a plan with detailed mode, and carriage counts need one with train allocations.
 Without them those features stay hidden. Usual platforms and lengths build up in MongoDB one past

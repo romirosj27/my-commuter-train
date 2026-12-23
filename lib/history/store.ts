@@ -1,7 +1,7 @@
-import type { MongoClient } from "mongodb";
 import { addDays, isWeekday, londonDate } from "../live/clock";
 import { type DayTrain, getDay } from "../live/rtt";
 import type { UsualDay } from "../live/types";
+import { database } from "../mongo/database";
 import { summarise } from "./usual";
 
 /** RTT's smaller plans keep 14 days of history. */
@@ -24,9 +24,7 @@ const lastTry = new Map<string, number>();
  */
 export async function getUsual(from: string, to: string): Promise<UsualDay> {
   if (!process.env.MONGODB_URI) return { days: 0, filling: false, trains: {} };
-  const mongo = await import("../mongo");
-  const client: MongoClient = await mongo.default;
-  const days = client.db("data").collection<RouteDay>("routeDays");
+  const days = (await database()).collection<RouteDay>("routeDays");
 
   const today = londonDate(Date.now());
   const route = `${from}-${to}`;
