@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { LiveErrorCode } from "@/lib/live/types";
 
 
@@ -30,6 +30,11 @@ const read = <T,>(key: string): T | null => {
 export function useLive<T>(url: string | null, every = 60_000) {
   const [state, setState] = useState<State<T>>({ url: null, data: null, error: null });
   const [loading, setLoading] = useState(false);
+  // Kept aside so that a change of pace doesn't itself cause a request.
+  const pace = useRef(every);
+  useEffect(() => {
+    pace.current = every;
+  }, [every]);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -72,22 +77,25 @@ export function useLive<T>(url: string | null, every = 60_000) {
       }
     };
 
-    const tick = () => {
-      if (document.visibilityState === "visible" && Date.now() - last >= every) load();
+    const due = (after: number) => {
+      if (document.visibilityState === "visible" && Date.now() - last >= after) load();
     };
+    const tick = () => due(pace.current);
+    // Someone who has just come back wants the latest.
+    const back = () => due(Math.min(pace.current, 55_000));
     const reconnect = () => load();
 
     load();
     const timer = setInterval(tick, 5_000);
-    document.addEventListener("visibilitychange", tick);
+    document.addEventListener("visibilitychange", back);
     window.addEventListener("online", reconnect);
     return () => {
       controller.abort();
       clearInterval(timer);
-      document.removeEventListener("visibilitychange", tick);
+      document.removeEventListener("visibilitychange", back);
       window.removeEventListener("online", reconnect);
     };
-  }, [url, attempt, every]);
+  }, [url, attempt]);
 
   const refresh = useCallback(() => setAttempt((n) => n + 1), []);
   const current = state.url === url;

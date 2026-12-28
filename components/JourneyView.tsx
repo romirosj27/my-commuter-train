@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { BsShare } from "react-icons/bs";
 import { best, hhmm, lateBy, punctuality } from "@/lib/live/format";
+import { journeyEvery } from "@/lib/live/pace";
 import { progress, whereIsIt } from "@/lib/live/progress";
 import type { TrainDetail } from "@/lib/live/types";
 import { stationName } from "@/lib/stations";
@@ -62,6 +63,7 @@ export function JourneyView({ id, from, to, shared }: {
   shared: boolean;
 }) {
   const [now, setNow] = useState(0);
+  const [every, setEvery] = useState(60_000);
   const [said, setSaid] = useState("");
   useEffect(() => {
     setNow(Date.now());
@@ -69,10 +71,15 @@ export function JourneyView({ id, from, to, shared }: {
     return () => clearInterval(timer);
   }, []);
 
-  const { data, error } = useLive<TrainDetail>(`/api/live/train?id=${encodeURIComponent(id)}`);
+  const { data, error } = useLive<TrainDetail>(
+    `/api/live/train?id=${encodeURIComponent(id)}`,
+    every,
+  );
   const stops = data?.stops ?? [];
   const { stage, start, end, next, stopsBefore } = progress(stops, from, to, now);
   const arrival = end?.arrival ?? null;
+  const pace = journeyEvery(data ? minutesTo(best(arrival), now) : null, stage === "arrived");
+  useEffect(() => setEvery(pace), [pace]);
   const left = minutesTo(best(arrival), now);
   const place = stationName(to);
   const leaves = best(start?.departure);

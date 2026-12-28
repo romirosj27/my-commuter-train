@@ -2,7 +2,7 @@
 // For development without a token:
 //   npm run mock
 //   RTT_BASE_URL=http://localhost:4010 RTT_TOKEN=mock-refresh npm run dev
-// MOCK_NARROW=1 refuses custom time windows, as a restricted token may, and detailed mode.
+// MOCK_HOUR=100 sets the hourly allowance. MOCK_NARROW=1 refuses custom time windows, as a restricted token may, and detailed mode.
 import http from "node:http";
 
 const STOPS = [["NCL", "Newcastle", 0], ["DHM", "Durham", 12], ["DAR", "Darlington", 29], ["NTR", "Northallerton", 41], ["YRK", "York", 62], ["LDS", "Leeds", 88], ["MCV", "Manchester Victoria", 145], ["LIV", "Liverpool Lime Street", 185]];
@@ -66,14 +66,21 @@ function otherDay(t, i, days) {
 }
 const reasons = (t) => t.reason ? [{ type: t.reason[0], shortText: t.reason[1], longText: t.reason[2] }] : [];
 
+const hourly = Number(process.env.MOCK_HOUR ?? 100000);
+let used = [];
+
 http.createServer((req, res) => {
   const url = new URL(req.url, "http://mock");
   const q = url.searchParams;
   const reply = (status, body) => {
     console.log(status, req.url);
-    res.writeHead(status, { "Content-Type": "application/json" });
+    res.writeHead(status, { "Content-Type": "application/json", "X-RateLimit-Limit-Hour": hourly,
+      "X-RateLimit-Remaining-Hour": Math.max(0, hourly - used.length), "Retry-After": 1800 });
     res.end(body && JSON.stringify(body));
   };
+  used = used.filter((t) => t > Date.now() - 60 * minute);
+  if (used.length >= hourly) return reply(429, { error: "Rate limit" });
+  used.push(Date.now());
   const auth = req.headers.authorization;
   if (url.pathname === "/api/get_access_token") {
     return auth === "Bearer mock-refresh"
