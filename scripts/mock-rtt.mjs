@@ -98,6 +98,18 @@ http.createServer((req, res) => {
     const at = STOPS.findIndex((s) => s[0] === q.get("code"));
     const to = q.has("filterTo") ? STOPS.findIndex((s) => s[0] === q.get("filterTo")) : Infinity;
     const from = q.has("filterFrom") ? STOPS.findIndex((s) => s[0] === q.get("filterFrom")) : -1;
+    // Stations off this line: a made-up delay each, plus an empty train and a bus that are later still.
+    if (at < 0) {
+      const code = q.get("code");
+      const late = (code.charCodeAt(0) * 7 + code.charCodeAt(1) * 13 + code.charCodeAt(2)) % 97;
+      const one = (id, head, minutes, over) => ({
+        scheduleMetadata: { ...meta({ id, op: ["XC", "CrossCountry"], head }), ...over },
+        temporalData: { arrival: { scheduleAdvertised: iso(start - 150 * minute), realtimeActual: iso(start + (minutes - 150) * minute) }, scheduledCallType: "ADVERTISED_OPEN", displayAs: "CALL" },
+        origin: [{ location: { description: "Penzance" } }], destination: [{ location: { description: "Aberdeen" } }],
+        reasons: late % 2 ? [{ type: "DELAY", shortText: "Signals", longText: "This train is delayed by a fault with the signalling system" }] : [],
+      });
+      return reply(200, { services: [one(`X${code}`, "1S51", late, {}), one(`E${code}`, "5S51", 140, { inPassengerService: false }), one(`B${code}`, "0B51", 145, { modeType: "REPLACEMENT_BUS" })] });
+    }
     if (at < 0 || to <= at || from >= at) return reply(204);
     const begin = q.has("timeFrom") ? Date.parse(q.get("timeFrom")) : Date.now();
     const end = begin + Number(q.get("timeWindow") ?? 60) * minute;

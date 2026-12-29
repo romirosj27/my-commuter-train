@@ -5,11 +5,13 @@
  * Server only: RTT revokes tokens that are shipped inside a user-facing app.
  */
 import { addDays, londonDate, londonTime } from "./clock.ts";
+import { watchedName } from "../delays/regions.ts";
+import { DAY_STARTS } from "../delays/worst.ts";
 import { type Trip, traceStep } from "./detective.ts";
 import { best, lateBy } from "./format.ts";
 import { type Allowance, readAllowance, stretch } from "./pace.ts";
 import type {
-  Board, CallTime, Cause, Incoming, LiveErrorCode, Platform, Stop, Train, TrainDetail,
+  Board, CallTime, Cause, Delay, Incoming, LiveErrorCode, Platform, Stop, Train, TrainDetail,
 } from "./types";
 
 // ---- The parts of the RTT response we use -------------------------------------------------
@@ -61,6 +63,7 @@ interface RttSchedule {
 
 export interface RttLineUpService extends RttCall {
   scheduleMetadata: RttSchedule;
+  origin?: { location?: RttPlace }[];
   destination?: { location?: RttPlace }[];
   reasons?: RttReason[] | null;
 }
@@ -263,6 +266,48 @@ export const toDay = (trains: Train[]): DayTrain[] =>
     }))
     .sort((a, b) => a.time.localeCompare(b.time));
 
+/** Longer than this is more likely a mistake in the data than a delay. */
+const BELIEVABLE_MINUTES = 12 * 60;
+
+const placeNames = (places?: { location?: RttPlace }[]) =>
+  places?.map((p) => p.location?.description).filter(Boolean).join(" and ") || null;
+
+/** The passenger train that was, or is about to be, latest at a station. */
+export function worstDelay(services: RttLineUpService[], at: string, now: number): Delay | null {
+  let worst: Delay | null = null;
+  for (const s of services) {
+    const meta = s.scheduleMetadata;
+    const call = s.temporalData?.scheduledCallType ?? s.temporalData?.realtimeCallType;
+    // Leaves out empty trains, freight, buses, and trains only passing through.
+    if (meta.inPassengerService !== true || (meta.modeType ?? "TRAIN") !== "TRAIN") continue;
+    if (!call?.startsWith("ADVERTISED") || isRemoved(s)) continue;
+
+    for (const side of ["arrival", "departure"] as const) {
+      const raw = s.temporalData?.[side];
+      const time = toTime(raw);
+      const late = lateBy(time);
+      if (raw?.isCancelled || !time?.planned || !time.live || late === null) continue;
+      // Forecasts count only once a train is overdue: before that they may well be made up.
+      const overdue = Date.parse(time.planned) < now && Date.parse(time.live) > now - 5 * 60_000;
+      if (!time.happened && !overdue) continue;
+      if (late <= (worst?.late ?? 0) || late > BELIEVABLE_MINUTES) continue;
+      worst = {
+        id: trainId(meta),
+        operatorName: operatorName(meta),
+        from: placeNames(s.origin),
+        to: placeNames(s.destination) ?? "unknown destination",
+        at,
+        late,
+        planned: time.planned,
+        live: time.live,
+        stage: !time.happened ? "expected" : side === "arrival" ? "arrived" : "left",
+        reason: toReason(s.reasons, false),
+      };
+    }
+  }
+  return worst;
+}
+
 // ---- Talking to RTT -----------------------------------------------------------------------
 
 export class LiveError extends Error {
@@ -282,7 +327,10 @@ let blockedUntil = 0;
 let allowance: Allowance = { hourLeft: null, dayLeft: null, share: 1 };
 
 /** Enough left to spend on extras, such as past days. */
-export const hasSpareRequests = () => allowance.share >= 0.5 && Date.now() >= blockedUntil;
+export const hasSpareRequests = () => spareShare() >= 0.5;
+
+/** Share of the allowance left, or 0 while RTT is refusing requests. */
+export const spareShare = () => (Date.now() < blockedUntil ? 0 : allowance.share);
 
 function limitReached(): LiveError {
   const long = blockedUntil - Date.now() > 2 * 60_000;
@@ -536,6 +584,17 @@ export async function getDay(from: string, to: string, date: string): Promise<Da
     return toDay(toTrains(departures, arrivals));
   });
   return value;
+}
+
+/** The worst delay so far on a day at a station. One request, however many trains there were. */
+export async function getWorstAt(code: string, day: string): Promise<Delay | null> {
+  const now = Date.now();
+  const start = Date.parse(toInstant(`${day}T${DAY_STARTS}:00`)!);
+  const minutes = Math.min(1439, Math.max(1, Math.ceil((now - start) / 60_000)));
+  const services = await lineUp({
+    code, timeFrom: new Date(start).toISOString(), timeWindow: String(minutes),
+  });
+  return worstDelay(services, watchedName(code), now);
 }
 
 export async function getStatus() {

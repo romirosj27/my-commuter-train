@@ -117,3 +117,33 @@ export type LiveErrorCode =
   | "rate_limited"
   | "not_found"
   | "upstream";
+
+/** One train's delay, as seen at one station. */
+export interface Delay {
+  id: string;
+  operatorName: string;
+  from: string | null;
+  to: string;
+  /** The station where it was seen. */
+  at: string;
+  late: number;
+  planned: string;
+  live: string;
+  stage: "arrived" | "left" | "expected";
+  reason: string | null;
+}
+
+export interface RegionDelay {
+  region: string;
+  worst: Delay | null;
+  /** Null until all of its stations have been checked today. */
+  checkedAt: string | null;
+}
+
+export interface WorstDelays {
+  day: string;
+  checked: number;
+  stations: number;
+  /** Worst first. */
+  regions: RegionDelay[];
+}

@@ -12,6 +12,8 @@ Newcastle to York with TransPennine Express; tap **Change route** for anything e
 - **Delay detective:** tap a late train, then **Why is it late?**, to trace the delay back through
   earlier trains.
 - **Commute:** the most reliable day to go in, and what each trip costs, and your train alerts.
+- **Delays:** the most delayed passenger train of the day in each region. It watches 24 busy stations
+  (`lib/delays/regions.ts`), so it can miss delays elsewhere, and it only uses spare requests.
 - **Early warning:** says when the train that becomes yours is running late.
 - **Live journey:** next stop, countdown and a "get ready" screen, with a link others can follow.
 - **My trips:** tracks trains you say you're on, flags possible Delay Repay claims, and keeps
@@ -145,6 +147,7 @@ Open the deployed (https) address on your phone, then:
 - `lib/stations.ts`: stations and train companies you can pick
 - `lib/live/planb.ts`, `lib/live/progress.ts`: choosing trains and following a journey
 - `lib/live/{options,leave,detective}.ts`: choices when things go wrong, when to set off, and causes
+- `lib/delays/`: the worst delays of the day by region
 - `lib/history/`: what each train usually does, delay odds and the best day to travel
 - `lib/cost.ts`: ticket sums
 - `lib/journeys.ts`: trips, claims and badges. Claim limits per company are in `lib/stations.ts`
