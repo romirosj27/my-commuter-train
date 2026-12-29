@@ -110,6 +110,7 @@ export interface Cause {
 export type LiveErrorCode =
   | "not_configured"
   | "database"
+  | "locked"
   | "bad_request"
   | "auth"
   | "rate_limited"

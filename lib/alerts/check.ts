@@ -1,12 +1,14 @@
 import { getUsual } from "@/lib/history/store";
-import { isWeekday, londonDate } from "@/lib/live/clock";
+import { londonDate } from "@/lib/live/clock";
 import { quickest } from "@/lib/live/planb";
 import { getBoard, getIncoming, hasSpareRequests, LiveError, toInstant } from "@/lib/live/rtt";
 import type { Train } from "@/lib/live/types";
-import { stationName, stations } from "@/lib/stations";
-import { decide, NOTHING_SENT, parseWatches, type Watch, writeEmail } from "./decide";
+import { stationName } from "@/lib/stations";
+import { decide, NOTHING_SENT, type Watch, writeEmail } from "./decide";
 import { eveningCheck } from "./evening";
 import { notify } from "./notify";
+import { isPaused, trainsOn } from "./plan";
+import { loadPlan } from "./settings";
 import { stateCollection } from "./state";
 
 const MINUTE = 60_000;
@@ -75,14 +77,12 @@ const transient = (error: unknown) =>
   error instanceof LiveError && ["rate_limited", "upstream"].includes(error.code);
 
 /**
- * Checks each watched train on weekdays, and runs the evening check. Throws only for problems
+ * Checks today's chosen trains, and runs the evening check. Throws only for problems
  * that need fixing: the feed being busy or briefly down fixes itself by the next check.
  */
 export async function checkAlerts(appUrl: string, forceEvening = false): Promise<string[]> {
-  const watches = parseWatches(process.env.ALERT_TRAINS ?? "", (code) =>
-    stations.some((s) => s.code === code),
-  );
-  if (!watches.length) throw new Error("ALERT_TRAINS is not set, so there is no train to watch.");
+  const plan = await loadPlan();
+  if (!plan.trains.length) return ["No trains chosen"];
 
   const results: string[] = [];
   const attempt = async (label: string, job: () => Promise<string>) => {
@@ -94,15 +94,16 @@ export async function checkAlerts(appUrl: string, forceEvening = false): Promise
     }
   };
 
-  if (isWeekday(londonDate(Date.now())) && !forceEvening) {
-    for (const watch of watches) {
+  if (!forceEvening) {
+    if (isPaused(plan, Date.now())) results.push(`Paused until ${plan.backOn}`);
+    for (const watch of trainsOn(plan, londonDate(Date.now()))) {
       await attempt(`${watch.from}-${watch.to} ${watch.time}`, () => checkOne(watch, appUrl));
     }
   }
   // A quiet minute's work towards usual platforms and delay odds. Never worth failing over.
-  const { from, to } = watches[Math.floor(Date.now() / 60_000) % watches.length];
+  const { from, to } = plan.trains[Math.floor(Date.now() / 60_000) % plan.trains.length];
   await getUsual(from, to).catch((error) => console.error("History not updated:", error));
 
-  await attempt("Evening check", () => eveningCheck(watches, appUrl, forceEvening));
+  await attempt("Evening check", () => eveningCheck(plan, appUrl, forceEvening));
   return results;
 }

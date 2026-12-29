@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { Nav } from "@/components/Nav";
-import { PhoneAlerts } from "@/components/PhoneAlerts";
+import { Owner } from "@/components/Owner";
+import { SYNCED } from "@/components/owner";
 import { useUsual } from "@/components/useUsual";
 import { perTrip, perYear, pounds, readTicket, type Ticket, TICKETS } from "@/lib/cost";
 import { dayScores, rankDays, verdict } from "@/lib/history/odds";
@@ -104,7 +105,10 @@ export default function Commute() {
   useEffect(() => {
     setRoute(readRoute(read("route")));
     setTicket(readTicket(read("ticket")));
-    setLost(stats(loadJourneys()));
+    const count = () => setLost(stats(loadJourneys()));
+    count();
+    window.addEventListener(SYNCED, count);
+    return () => window.removeEventListener(SYNCED, count);
   }, []);
 
   const save = (next: Ticket) => {
@@ -153,7 +157,7 @@ export default function Commute() {
                 <CostForm ticket={ticket} onSave={save} />
               )}
             </section>
-            <PhoneAlerts />
+            <Owner route={route} />
           </div>
         )}
       </main>

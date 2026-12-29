@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { ownerFetch } from "./owner";
 
 type State = "checking" | "install" | "unsupported" | "blocked" | "off" | "on";
 
@@ -25,10 +26,9 @@ async function ask(method: string, init: RequestInit = {}) {
   return body;
 }
 
-export function PhoneAlerts() {
+export function PhoneAlerts({ unlocked }: { unlocked: boolean }) {
   const [state, setState] = useState<State>("checking");
   const [key, setKey] = useState("");
-  const [secret, setSecret] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
 
@@ -63,15 +63,11 @@ export function PhoneAlerts() {
       const applicationServerKey = toBytes(key || (await ask("GET")).publicKey);
       const subscription = await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey });
       try {
-        await ask("POST", {
-          headers: { Authorization: `Bearer ${secret.trim()}`, "Content-Type": "application/json" },
-          body: JSON.stringify(subscription),
-        });
+        await ownerFetch("/api/push", { method: "POST", body: JSON.stringify(subscription) });
       } catch (error) {
         await subscription.unsubscribe(); // Or it would look switched on.
         throw error;
       }
-      setSecret("");
       return "on";
     });
 
@@ -112,23 +108,14 @@ export function PhoneAlerts() {
           </button>
         </>
       )}
-      {state === "off" && (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            turnOn();
-          }}
-        >
+      {state === "off" && !unlocked && <p>Unlock this phone above first.</p>}
+      {state === "off" && unlocked && (
+        <>
           <p>Get your train alerts on your lock screen, as well as by email.</p>
-          <label className="field">
-            <span>Your CRON_SECRET, to prove it&apos;s your app</span>
-            <input type="password" autoComplete="off" required value={secret}
-              onChange={(e) => setSecret(e.target.value)} />
-          </label>
-          <button type="submit" className="primary" disabled={busy}>
+          <button type="button" className="primary" onClick={turnOn} disabled={busy}>
             {busy ? "Turning on…" : "Turn on notifications"}
           </button>
-        </form>
+        </>
       )}
       {problem && <p className="field-error" role="alert">{problem}</p>}
     </section>

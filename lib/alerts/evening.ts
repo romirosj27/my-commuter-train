@@ -1,9 +1,9 @@
-import { addDays, isWeekday, londonDate, londonTime } from "@/lib/live/clock";
+import { addDays, londonDate, londonTime } from "@/lib/live/clock";
 import { getDay } from "@/lib/live/rtt";
 import { stationName } from "@/lib/stations";
-import type { Watch } from "./decide";
 import { claimNote, tomorrowNote } from "./notes";
 import { notify } from "./notify";
+import { type AlertPlan, trainsOn } from "./plan";
 import { stateCollection } from "./state";
 
 /** Late enough for today's trains to have arrived; the long window allows for missed checks. */
@@ -11,7 +11,7 @@ const FROM = "20:45";
 const UNTIL = "23:30";
 
 /** Once an evening: today's possible claims, and anything unusual about tomorrow's trains. */
-export async function eveningCheck(watches: Watch[], appUrl: string, force: boolean) {
+export async function eveningCheck(plan: AlertPlan, appUrl: string, force: boolean) {
   const now = Date.now();
   const time = londonTime(now);
   if (!force && (time < FROM || time > UNTIL)) return "Evening check: not due";
@@ -23,17 +23,15 @@ export async function eveningCheck(watches: Watch[], appUrl: string, force: bool
   if (!force && (await states.findOne({ _id }))) return "Evening check: already done";
 
   const notes: string[] = [];
-  for (const { from, to, time: leaves } of watches) {
+  for (const { from, to, time: leaves } of trainsOn(plan, today)) {
+    const train = (await getDay(from, to, today)).find((t) => t.time === leaves);
+    const note = train && claimNote(train, `${leaves} ${stationName(from)} to ${stationName(to)}`);
+    if (note) notes.push(note);
+  }
+  for (const { from, to, time: leaves } of trainsOn(plan, tomorrow)) {
     const title = `${leaves} ${stationName(from)} to ${stationName(to)}`;
-    if (isWeekday(today)) {
-      const train = (await getDay(from, to, today)).find((t) => t.time === leaves);
-      const note = train && claimNote(train, title);
-      if (note) notes.push(note);
-    }
-    if (isWeekday(tomorrow)) {
-      const note = tomorrowNote(await getDay(from, to, tomorrow), leaves, title);
-      if (note) notes.push(note);
-    }
+    const note = tomorrowNote(await getDay(from, to, tomorrow), leaves, title);
+    if (note) notes.push(note);
   }
 
   let sent = "nothing to report";

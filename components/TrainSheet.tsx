@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { BsChatDots, BsShare } from "react-icons/bs";
-import { addJourney } from "@/lib/journeys";
+import { saveJourney } from "@/lib/journeys";
 import { best, duration, hhmm, lateBy } from "@/lib/live/format";
 import { runs } from "@/lib/live/planb";
 import { whereIsIt } from "@/lib/live/progress";
@@ -50,7 +50,7 @@ export function TrainSheet({ train, from, to, onClose }: {
   const text = runningText(from, to, train.departure, train.arrival);
 
   const track = () => {
-    addJourney({
+    saveJourney({
       id: train.id, from, to,
       operatorCode: train.operatorCode,
       operatorName: train.operatorName,
