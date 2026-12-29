@@ -11,21 +11,18 @@
     "mock": "node scripts/mock-rtt.mjs"
   },
   "dependencies": {
-    "date-fns": "^4.1.0",
-    "mongodb": "^6.14.2",
+    "mongodb": "^7.10.1",
     "next": "^15.5.31",
-    "nodemailer": "^6.10.0",
+    "nodemailer": "^11.4.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-icons": "^5.5.0",
-    "twilio": "^5.5.0",
     "web-push": "^4.0.0"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
-    "@types/nodemailer": "^6.4.24",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@types/web-push": "^3.6.4",
@@ -33,5 +30,10 @@
     "eslint-config-next": "^15.5.31",
     "tailwindcss": "^4",
     "typescript": "^5"
+  },
+  "overrides": {
+    "next": {
+      "postcss": "^8.5.35"
+    }
   }
 }
