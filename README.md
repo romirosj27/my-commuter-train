@@ -41,8 +41,6 @@ Early warnings need a plan with detailed mode, and carriage counts need one with
 Without them those features stay hidden. Usual platforms and lengths build up in MongoDB one past
 day at a time, so they appear after the app has been open for a few minutes.
 
-`MONGODB_URI` must also be set for `npm run build`, because `pages/api/trains` and the alerts use it.
-
 ## Run it
 
 ```bash
