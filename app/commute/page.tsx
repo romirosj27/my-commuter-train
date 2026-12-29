@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Nav } from "@/components/Nav";
+import { PhoneAlerts } from "@/components/PhoneAlerts";
 import { useUsual } from "@/components/useUsual";
 import { perTrip, perYear, pounds, readTicket, type Ticket, TICKETS } from "@/lib/cost";
 import { dayScores, rankDays, verdict } from "@/lib/history/odds";
@@ -152,6 +153,7 @@ export default function Commute() {
                 <CostForm ticket={ticket} onSave={save} />
               )}
             </section>
+            <PhoneAlerts />
           </div>
         )}
       </main>

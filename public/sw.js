@@ -35,3 +35,27 @@ self.addEventListener("fetch", (event) => {
     );
   }
 });
+
+self.addEventListener("push", (event) => {
+  // iPhones withdraw permission from apps that receive a push and show nothing.
+  let message = { title: "My Commuter Train", body: "There's news about your train." };
+  try {
+    message = event.data.json();
+  } catch {
+    // Keep the general message.
+  }
+  event.waitUntil(
+    self.registration.showNotification(message.title, { body: message.body, icon: "/icon-192-v2.png" }),
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil(
+    self.clients.matchAll({ type: "window" }).then(async ([open]) => {
+      if (!open) return self.clients.openWindow("/");
+      await open.focus();
+      return open.navigate("/").catch(() => {});
+    }),
+  );
+});

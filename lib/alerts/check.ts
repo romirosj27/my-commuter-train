@@ -5,8 +5,8 @@ import { getBoard, getIncoming, hasSpareRequests, LiveError, toInstant } from "@
 import type { Train } from "@/lib/live/types";
 import { stationName, stations } from "@/lib/stations";
 import { decide, NOTHING_SENT, parseWatches, type Watch, writeEmail } from "./decide";
-import { sendEmail } from "./email";
 import { eveningCheck } from "./evening";
+import { notify } from "./notify";
 import { stateCollection } from "./state";
 
 const MINUTE = 60_000;
@@ -53,18 +53,22 @@ async function checkOne(watch: Watch, appUrl: string): Promise<string> {
     train && !train.cancelled && hasSpareRequests() ? await getIncoming(train.id).catch(() => null) : null;
   const { state, changes } = decide(train, before, names.to, incoming);
 
+  let sent = "no change";
   if (changes.length) {
     const alternatives = alternativesTo(train, board.trains, now);
-    await sendEmail(writeEmail(watch, names, changes, train, alternatives, appUrl));
+    sent = await notify(
+      writeEmail(watch, names, changes, train, alternatives, appUrl),
+      appUrl,
+    );
   }
-  // Saved only after the email has gone, so a failed send is retried on the next check.
+  // Saved only after the alert has gone, so a failed send is retried on the next check.
   const { missing, cancelled, skipsStop, late, platform, warned = false } = state;
   await states.updateOne(
     { _id },
     { $set: { missing, cancelled, skipsStop, late, platform, warned, updatedAt: new Date() } },
     { upsert: true },
   );
-  return `${label}: ${changes.length ? "email sent" : "no change"}`;
+  return `${label}: ${sent}`;
 }
 
 const transient = (error: unknown) =>
