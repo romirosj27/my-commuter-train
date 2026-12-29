@@ -2,8 +2,8 @@ import { addDays, isWeekday, londonDate, londonTime } from "@/lib/live/clock";
 import { getDay } from "@/lib/live/rtt";
 import { stationName } from "@/lib/stations";
 import type { Watch } from "./decide";
-import { sendEmail } from "./email";
 import { claimNote, tomorrowNote } from "./notes";
+import { notify } from "./notify";
 import { stateCollection } from "./state";
 
 /** Late enough for today's trains to have arrived; the long window allows for missed checks. */
@@ -36,12 +36,14 @@ export async function eveningCheck(watches: Watch[], appUrl: string, force: bool
     }
   }
 
+  let sent = "nothing to report";
   if (notes.length) {
     const about = notes.some((n) => n.startsWith("Tomorrow"))
       ? "Check tomorrow's train"
       : "You may be able to claim for today's train";
-    await sendEmail({ subject: about, text: [...notes, `Live times: ${appUrl}`].join("\n\n") });
+    const text = [...notes, `Live times: ${appUrl}`].join("\n\n");
+    sent = await notify({ subject: about, text }, appUrl);
   }
   if (!force) await states.insertOne({ _id, updatedAt: new Date() });
-  return `Evening check: ${notes.length ? "email sent" : "nothing to report"}`;
+  return `Evening check: ${sent}`;
 }

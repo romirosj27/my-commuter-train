@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { toMessage } from "../lib/alerts/message.ts";
 import { type AlertState, decide, NOTHING_SENT, parseWatches, writeEmail } from "../lib/alerts/decide.ts";
 import { claimNote, tomorrowNote } from "../lib/alerts/notes.ts";
 import type { DayTrain } from "../lib/live/rtt.ts";
@@ -112,4 +113,10 @@ test("evening check spots tomorrow's missing or cancelled train and lists ones n
   assert.doesNotMatch(note, /09:00/);
   assert.match(tomorrowNote([dayTrain("07:00", { cancelled: true })], "07:00", "x")!, /cancelled/);
   assert.match(tomorrowNote([], "07:00", "x")!, /No direct trains/);
+});
+
+test("a notification drops the repeated line and the link", () => {
+  const alert = { subject: "07:00 Newcastle to York: Cancelled", text: "07:00 Newcastle to York: Cancelled.\nTrain crew\n\nPlan B, quickest first:\n07:12 LNER\n\nLive times: https://x.example" };
+  assert.deepEqual(toMessage(alert), { title: alert.subject, body: "Train crew\nPlan B, quickest first:\n07:12 LNER" });
+  assert.equal(toMessage({ subject: "a", text: "b".repeat(5000) }).body.length, 600);
 });

@@ -82,14 +82,22 @@ Set these where the app is hosted, for the production deployment:
 
 To send through another mail provider, set `SMTP_URL` instead of `NOTIFY_PASSWORD`.
 
-Then on GitHub, under **Settings > Secrets and variables > Actions**, add the variable `ALERTS_URL`
-(the production address, such as `https://your-app.vercel.app`) and the secret `CRON_SECRET` (the
-same value). Once the code is on the default branch, open **Actions > Train alerts > Run workflow**
-to send a test email.
+Then have a timer, such as the free <https://cron-job.org>, send a `POST` to `/api/alerts/check` with
+the header `Authorization: Bearer <CRON_SECRET>`. Every 5 minutes on `*/5 5-22 * * 0-5`, UK time,
+suits most commutes. Use the site's public address, not one behind Vercel's login. Add `?test=1` to
+the address to send a test alert.
 
-GitHub runs the check about every 5 minutes, but can run late or skip a turn when busy, and pauses
-schedules after 60 days without activity in a public repository. For tighter timing, have any
-scheduler send a `POST` to `/api/alerts/check` with the header `Authorization: Bearer <CRON_SECRET>`.
+`.github/workflows/train-alerts.yml` can do the same from GitHub, if you add the variable `ALERTS_URL`
+and the secret `CRON_SECRET`, but GitHub has been seen to run it only about four times a day.
+
+## Phone notifications
+
+The same alerts can appear on your lock screen. Set up the email alerts first, then open the app from
+your Home Screen, go to **Commute**, and turn on **Phone notifications** with your `CRON_SECRET`.
+iPhones need iOS 16.4 or later. There are no keys to set: the app makes its own and keeps them in
+MongoDB, with the addresses of the phones that have joined.
+
+An alert counts as sent if either the email or a notification gets through.
 
 ## Put it on your phone
 
@@ -109,4 +117,5 @@ Open the deployed (https) address on your phone, then:
 - `lib/history/`: what each train usually does, delay odds and the best day to travel
 - `lib/cost.ts`: ticket sums
 - `lib/journeys.ts`: trips, claims and badges. Claim limits per company are in `lib/stations.ts`
-- `lib/alerts/`: when to email, and what it says
+- `lib/alerts/`: when to send an alert, and what it says
+- `lib/push/`: phones that get notifications
