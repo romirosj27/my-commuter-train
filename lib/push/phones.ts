@@ -1,3 +1,4 @@
+import type { Filter } from "mongodb";
 import { generateVAPIDKeys, type PushSubscription, sendNotification } from "web-push";
 import { database } from "@/lib/mongo/database";
 
@@ -6,6 +7,8 @@ interface Phone {
   _id: string;
   keys: PushSubscription["keys"];
   addedAt: Date;
+  /** Whose alerts it gets. Missing on phones added before there were accounts, which are the owner's. */
+  person?: string;
 }
 interface Keys {
   _id: "vapid";
@@ -39,10 +42,10 @@ export function readSubscription(value: unknown): PushSubscription | null {
   return { endpoint: s.endpoint, keys: { p256dh: s.keys.p256dh, auth: s.keys.auth } };
 }
 
-export async function addPhone({ endpoint, keys }: PushSubscription) {
+export async function addPhone({ endpoint, keys }: PushSubscription, person: string) {
   await (await phones()).updateOne(
     { _id: endpoint },
-    { $set: { keys, addedAt: new Date() } },
+    { $set: { keys, person, addedAt: new Date() } },
     { upsert: true },
   );
 }
@@ -51,14 +54,19 @@ export async function removePhone(endpoint: string) {
   await (await phones()).deleteOne({ _id: endpoint });
 }
 
+const phonesOf = (person: string): Filter<Phone> =>
+  person === "owner" ? { $or: [{ person }, { person: { $exists: false } }] } : { person };
+
+export const removePhonesOf = async (person: string) => (await phones()).deleteMany(phonesOf(person));
+
 export interface Message {
   title: string;
   body: string;
 }
 
-/** Sends to one phone, or all of them. Returns how many got it, and forgets phones that have left. */
-export async function sendPush(message: Message, appUrl: string, only?: string) {
-  const list = await (await phones()).find(only ? { _id: only } : {}).toArray();
+/** Sends to one phone, or all of someone's. Returns how many got it, and forgets phones that have left. */
+export async function sendPush(message: Message, appUrl: string, to: string | { _id: string }) {
+  const list = await (await phones()).find(typeof to === "string" ? phonesOf(to) : to).toArray();
   if (!list.length) return { sent: 0, failed: 0 };
   const { publicKey, privateKey } = await appKeys();
   // Push services want a contact address, and refuse plain http.

@@ -1,4 +1,4 @@
-import { requireOwner } from "@/lib/alerts/secret";
+import { requirePerson } from "@/lib/accounts/current";
 import { respond } from "@/lib/live/respond";
 import { LiveError } from "@/lib/live/rtt";
 import { addPhone, publicKey, readSubscription, removePhone, sendPush } from "@/lib/push/phones";
@@ -9,17 +9,17 @@ export function GET() {
   return respond(async () => ({ publicKey: await publicKey() }));
 }
 
-/** Adds a phone. Only from an unlocked phone, so that strangers can't follow someone else's commute. */
+/** Adds a phone. It gets the alerts of whoever is signed in. */
 export function POST(request: Request) {
   return respond(async () => {
-    requireOwner(request);
+    const { key } = await requirePerson(request);
     const subscription = readSubscription(await request.json().catch(() => null));
     if (!subscription) throw new LiveError("bad_request", "This phone couldn't be added.");
-    await addPhone(subscription);
+    await addPhone(subscription, key);
     const { sent } = await sendPush(
       { title: "Notifications are on", body: "You'll hear here when something is wrong with your train." },
       new URL(request.url).origin,
-      subscription.endpoint,
+      { _id: subscription.endpoint },
     );
     if (!sent) {
       await removePhone(subscription.endpoint);

@@ -88,20 +88,43 @@ the address to send a test alert.
 `.github/workflows/train-alerts.yml` can do the same from GitHub, if you add the variable `ALERTS_URL`
 and the secret `CRON_SECRET`, but GitHub has been seen to run it only about four times a day.
 
-## Your phone
+## Accounts
 
-Under **Commute**, enter your `CRON_SECRET` once to unlock your phone. It keeps a key made from the
-secret, not the secret itself. Changing `CRON_SECRET` locks every phone again. Unlocking lets you:
+Live times are open to anyone. Signing in with Google, under **Commute**, adds:
 
-- **Choose alert trains:** up to 6, on the weekdays you pick, and pause them while you're away. Once
-  you change anything here, `ALERT_TRAINS` is no longer used.
-- **Back up trips:** trips, your route, ticket and platform spots are copied to your MongoDB while the
-  app is open. Unlock a new phone to restore them. Unlocked phones share the same trips.
+- **Alert trains:** up to 6 each, on the weekdays they pick, with a pause for time away.
+- **Backup:** trips, route, ticket and platform spots are copied to your MongoDB while the app is
+  open, and restored on a new phone.
+
+Only you and up to 5 people you invite, also under **Commute**, can sign in. Removing someone deletes
+their account and what was saved with it. They can also delete it themselves. If you change what the app stores, update `app/privacy/page.tsx`.
+
+To set it up:
+
+1. In the [Google Cloud console](https://console.cloud.google.com), create a project, open **Google
+   Auth Platform**, and fill in the app's details with **External** as the audience.
+2. Under **Clients**, create a **Web application** with the authorised redirect URI
+   `https://<your site>/api/auth/callback/google`.
+3. Under **Branding**, give `https://<your site>` as the home page and `https://<your site>/privacy` as
+   the privacy policy, then publish the app under **Audience**. Or leave it in Testing, and list
+   everyone you invite there as a test user. The app's own invite list applies either way.
+4. Set these where the app is hosted, then redeploy:
+
+| Variable | Value |
+| --- | --- |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | From the client you created |
+| `OWNER_EMAIL` | The Google account you sign in with. It's always let in, and runs the invite list |
+
+`CRON_SECRET` and `MONGODB_URI`, described above, are needed too. Changing `CRON_SECRET` signs everyone
+out. The owner's alerts go to `ALERT_EMAIL`, and other people's to the address they sign in with.
+
+Until you change something in the app, your trains come from `ALERT_TRAINS`. After that it's ignored.
+On Vercel, sign-in works on `vercel.app` addresses and the project's main domain.
 
 ## Phone notifications
 
 The same alerts can appear on your lock screen. Set up the email alerts first, then open the app from
-your Home Screen, go to **Commute**, and unlock your phone and turn on **Phone notifications**.
+your Home Screen, go to **Commute**, sign in and turn on **Phone notifications**.
 iPhones need iOS 16.4 or later. There are no keys to set: the app makes its own and keeps them in
 MongoDB, with the addresses of the phones that have joined.
 
@@ -126,5 +149,6 @@ Open the deployed (https) address on your phone, then:
 - `lib/cost.ts`: ticket sums
 - `lib/journeys.ts`: trips, claims and badges. Claim limits per company are in `lib/stations.ts`
 - `lib/alerts/`: when to send an alert, and what it says
-- `lib/backup.ts`, `components/owner.ts`: combining trips from different phones, and backing them up
+- `lib/accounts/`, `components/session.ts`: signing in, invitations, and what is kept for each person
+- `lib/backup.ts`, `lib/backupStore.ts`: combining trips from different phones, and backing them up
 - `lib/push/`: phones that get notifications

@@ -6,7 +6,7 @@ import { DAY_NAMES } from "@/lib/history/odds";
 import { addDays, londonDate } from "@/lib/live/clock";
 import type { Route } from "@/lib/route";
 import { stationName } from "@/lib/stations";
-import { ownerFetch } from "./owner";
+import { accountFetch } from "./session";
 
 interface Time {
   time: string;
@@ -32,7 +32,7 @@ function AddTrain({ route, onAdd, onCancel, busy }: {
     let gone = false;
     setTimes(null);
     setTime("");
-    ownerFetch<{ trains: Time[] }>(`/api/alerts/times?from=${from}&to=${to}&day=${day}`)
+    accountFetch<{ trains: Time[] }>(`/api/alerts/times?from=${from}&to=${to}&day=${day}`)
       .then((r) => r.trains, () => [])
       .then((found) => {
         if (gone) return;
@@ -106,14 +106,14 @@ export function AlertTrains({ route }: { route: Route }) {
   const [problem, setProblem] = useState("");
 
   useEffect(() => {
-    ownerFetch<AlertPlan>("/api/alerts/settings").then(setPlan, (e: Error) => setProblem(e.message));
+    accountFetch<AlertPlan>("/api/alerts/settings").then(setPlan, (e: Error) => setProblem(e.message));
   }, []);
 
   const save = async (next: AlertPlan) => {
     setBusy(true);
     setProblem("");
     try {
-      setPlan(await ownerFetch<AlertPlan>("/api/alerts/settings", { method: "PUT", body: JSON.stringify(next) }));
+      setPlan(await accountFetch<AlertPlan>("/api/alerts/settings", { method: "PUT", body: JSON.stringify(next) }));
       setAdding(false);
       setBackOn("");
     } catch (error) {

@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { Nav } from "@/components/Nav";
-import { Owner } from "@/components/Owner";
-import { SYNCED } from "@/components/owner";
+import { SYNCED } from "@/components/session";
+import { Account } from "@/components/Account";
 import { useUsual } from "@/components/useUsual";
 import { perTrip, perYear, pounds, readTicket, type Ticket, TICKETS } from "@/lib/cost";
 import { dayScores, rankDays, verdict } from "@/lib/history/odds";
@@ -157,7 +157,7 @@ export default function Commute() {
                 <CostForm ticket={ticket} onSave={save} />
               )}
             </section>
-            <Owner route={route} />
+            <Account route={route} />
           </div>
         )}
       </main>

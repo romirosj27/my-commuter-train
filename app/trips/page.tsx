@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Nav } from "@/components/Nav";
 import { Notice } from "@/components/Notice";
-import { readBackedUp, readOwner, SYNCED } from "@/components/owner";
+import { readAccount, readBackedUp, SYNCED } from "@/components/session";
 import { share } from "@/components/share";
 import {
   canClaim, claimBy, type Journey, loadJourneys, needsOutcome, removeJourney, saveJourney,
@@ -62,11 +62,11 @@ export default function Trips() {
   const [trips, setTrips] = useState<Journey[] | null>(null);
 
   const [backedUp, setBackedUp] = useState<number | null>(null);
-  const [open, setOpen] = useState(false);
+  const [signedIn, setSignedIn] = useState(false);
   const show = () => {
     setTrips(loadJourneys());
     setBackedUp(readBackedUp());
-    setOpen(Boolean(readOwner()));
+    setSignedIn(Boolean(readAccount()));
   };
 
   useEffect(() => {
@@ -176,12 +176,12 @@ export default function Trips() {
           <p className="muted">
             {backedUp
               ? `Backed up ${day(new Date(backedUp).toISOString())} at ${hhmm(new Date(backedUp).toISOString())}.`
-              : open
+              : signedIn
                 ? "Not backed up yet. It will try again when you have signal."
                 : trips.length > 0 && "Trips are saved on this phone only. "}
-            {!open && (
-              <Link href="/commute#alerts" className="text-button">
-                {trips.length > 0 ? "Turn on backup" : "Restore trips from a backup"}
+            {!signedIn && (
+              <Link href="/commute#account" className="text-button">
+                {trips.length > 0 ? "Sign in to back them up" : "Sign in to restore your trips"}
               </Link>
             )}
           </p>

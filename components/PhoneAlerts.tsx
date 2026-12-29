@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ownerFetch } from "./owner";
+import { accountFetch } from "./session";
+import { askPush, leavePush } from "./push";
 
 type State = "checking" | "install" | "unsupported" | "blocked" | "off" | "on";
 
@@ -19,14 +20,7 @@ async function current(): Promise<State> {
   return (await worker?.pushManager.getSubscription()) ? "on" : "off";
 }
 
-async function ask(method: string, init: RequestInit = {}) {
-  const res = await fetch("/api/push", { method, ...init });
-  const body = await res.json();
-  if (!res.ok) throw new Error(body.error.message);
-  return body;
-}
-
-export function PhoneAlerts({ unlocked }: { unlocked: boolean }) {
+export function PhoneAlerts({ signedIn }: { signedIn: boolean }) {
   const [state, setState] = useState<State>("checking");
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
@@ -37,7 +31,7 @@ export function PhoneAlerts({ unlocked }: { unlocked: boolean }) {
       setState(now);
       // Fetched ahead: iPhones want the permission question to follow the tap directly.
       if (now === "off") {
-        ask("GET").then((r) => setKey(r.publicKey), (e: Error) => setProblem(e.message));
+        askPush("GET").then((r) => setKey(r.publicKey), (e: Error) => setProblem(e.message));
       }
     }).catch(() => setState("unsupported"));
   }, []);
@@ -60,10 +54,10 @@ export function PhoneAlerts({ unlocked }: { unlocked: boolean }) {
       if (permission === "denied") return "blocked";
       if (permission !== "granted") return "off";
       const worker = await navigator.serviceWorker.ready;
-      const applicationServerKey = toBytes(key || (await ask("GET")).publicKey);
+      const applicationServerKey = toBytes(key || (await askPush("GET")).publicKey);
       const subscription = await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey });
       try {
-        await ownerFetch("/api/push", { method: "POST", body: JSON.stringify(subscription) });
+        await accountFetch("/api/push", { method: "POST", body: JSON.stringify(subscription) });
       } catch (error) {
         await subscription.unsubscribe(); // Or it would look switched on.
         throw error;
@@ -73,14 +67,7 @@ export function PhoneAlerts({ unlocked }: { unlocked: boolean }) {
 
   const turnOff = () =>
     attempt(async () => {
-      const worker = await navigator.serviceWorker.ready;
-      const subscription = await worker.pushManager.getSubscription();
-      if (subscription) {
-        const { endpoint } = subscription;
-        await subscription.unsubscribe();
-        // If this fails, the server finds out for itself next time it sends.
-        await ask("DELETE", { body: JSON.stringify({ endpoint }) }).catch(() => {});
-      }
+      await leavePush();
       return "off";
     });
 
@@ -108,8 +95,8 @@ export function PhoneAlerts({ unlocked }: { unlocked: boolean }) {
           </button>
         </>
       )}
-      {state === "off" && !unlocked && <p>Unlock this phone above first.</p>}
-      {state === "off" && unlocked && (
+      {state === "off" && !signedIn && <p>Sign in above first.</p>}
+      {state === "off" && signedIn && (
         <>
           <p>Get your train alerts on your lock screen, as well as by email.</p>
           <button type="button" className="primary" onClick={turnOn} disabled={busy}>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { keepBackedUp } from "./owner";
+import { keepBackedUp } from "./session";
 
 /** Work that goes on whichever page is open. */
 export function Background() {

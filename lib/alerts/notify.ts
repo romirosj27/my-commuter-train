@@ -1,12 +1,13 @@
+import type { Person } from "@/lib/accounts/person";
 import { sendPush } from "@/lib/push/phones";
 import { sendEmail } from "./email";
 import { type Alert, toMessage } from "./message";
 
 /** Sends an alert every way that's set up. Throws only if none of them worked, so it gets retried. */
-export async function notify(alert: Alert, appUrl: string): Promise<string> {
+export async function notify(alert: Alert, appUrl: string, person: Person): Promise<string> {
   const [push, email] = await Promise.allSettled([
-    sendPush(toMessage(alert), appUrl),
-    sendEmail(alert),
+    sendPush(toMessage(alert), appUrl, person.key),
+    sendEmail(alert, person.email),
   ]);
   if (push.status === "rejected") console.error("Notifications failed:", push.reason);
   const phones = push.status === "fulfilled" ? push.value.sent : 0;

@@ -9,7 +9,8 @@ const STATUS: Record<LiveErrorCode, number> = {
   upstream: 502,
   not_configured: 503,
   database: 503,
-  locked: 401,
+  signed_out: 401,
+  not_allowed: 403,
 };
 
 export async function respond(load: () => Promise<unknown>): Promise<Response> {
