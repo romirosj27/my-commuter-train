@@ -147,3 +147,44 @@ export interface WorstDelays {
   /** Worst first. */
   regions: RegionDelay[];
 }
+
+/** How an hour went at a station. Hours after midnight carry on from 24. */
+export interface HourCount {
+  hour: number;
+  trains: number;
+  /** 5 minutes or more. */
+  late: number;
+  cancelled: number;
+}
+
+export type Level = "good" | "some" | "bad" | "none";
+
+export interface StationOnMap {
+  code: string;
+  name: string;
+  checkedAt: string | null;
+  hours: HourCount[];
+  /** The hour before the last check. */
+  latest: HourCount | null;
+}
+
+export interface DisruptionMap {
+  day: string;
+  checked: number;
+  stations: StationOnMap[];
+}
+
+export interface StationDetail extends StationOnMap {
+  /** The most common reason today. */
+  cause: string | null;
+  trains: {
+    id: string;
+    operatorName: string;
+    from: string | null;
+    to: string;
+    planned: string;
+    /** Null if it was cancelled. */
+    late: number | null;
+    reason: string | null;
+  }[];
+}

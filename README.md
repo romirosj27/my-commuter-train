@@ -14,6 +14,8 @@ Newcastle to York with TransPennine Express; tap **Change route** for anything e
 - **Commute:** the most reliable day to go in, and what each trip costs, and your train alerts.
 - **Delays:** the most delayed passenger train of the day in each region. It watches 24 busy stations
   (`lib/delays/regions.ts`), so it can miss delays elsewhere, and it only uses spare requests.
+- **Disruption map:** the same stations on a map, by how many of their trains are late or cancelled,
+  with a slider to go back through the day. It shares the requests above, plus one when a station is tapped.
 - **Early warning:** says when the train that becomes yours is running late.
 - **Live journey:** next stop, countdown and a "get ready" screen, with a link others can follow.
 - **My trips:** tracks trains you say you're on, flags possible Delay Repay claims, and keeps

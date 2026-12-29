@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { REGIONS, WATCHED } from "../lib/delays/regions.ts";
 import { byRegion, railDay } from "../lib/delays/worst.ts";
-import { type RttLineUpService, worstDelay } from "../lib/live/rtt.ts";
+import { LONDON_BOX, MAP_HEIGHT, MAP_WIDTH, SPOTS } from "../lib/delays/britain.ts";
+import { countAt, hourOf, levelOf } from "../lib/delays/tally.ts";
+import { type RttLineUpService, stationDay } from "../lib/live/rtt.ts";
 import type { Delay } from "../lib/live/types.ts";
 
 const NOW = Date.parse("2026-07-01T12:00:00Z");
@@ -17,7 +19,7 @@ const train = (id: string, due: number, late: number, over: { meta?: object; dat
   },
   origin: [{ location: { description: "Hull" } }], destination: [{ location: { description: "Liverpool" } }],
 });
-const worst = (...trains: RttLineUpService[]) => worstDelay(trains, "Leeds", NOW);
+const worst = (...trains: RttLineUpService[]) => stationDay(trains, "Leeds", NOW).worst;
 
 test("finds the most delayed train at a station", () => {
   const found = worst(train("a", -200, 12), train("b", -180, 47), train("c", -100, -3))!;
@@ -64,4 +66,52 @@ test("puts the worst region first and doesn't claim what it hasn't checked", () 
   const northWest = list.find((r) => r.region === "North West")!;
   assert.deepEqual([northWest.worst, Boolean(northWest.checkedAt)], [null, true]); // 4 minutes isn't news
   assert.equal(new Set(WATCHED).size, WATCHED.length);
+});
+
+test("counts each hour's late and cancelled trains, by when they were due", () => {
+  // Midday UTC is 1pm in the UK in July.
+  const day = stationDay([
+    train("a", -170, 90), train("b", -165, 4), train("c", -160, 0, { data: { displayAs: "CANCELLED" } }),
+    train("d", -30, 6), train("e", 20, 0, { happened: false }), train("bus", -30, 90, { meta: { modeType: "BUS" } }),
+  ], "Leeds", NOW);
+  assert.deepEqual(day.hours, [
+    { hour: 10, trains: 3, late: 1, cancelled: 1 }, { hour: 12, trains: 1, late: 1, cancelled: 0 },
+  ]);
+  assert.deepEqual([day.latest.trains, day.latest.late], [1, 1]);
+  assert.deepEqual(day.trains.map((t) => [t.id.split(":")[0], t.late]), [["a", 90], ["c", null], ["d", 6]]);
+});
+
+test("a train cancelled only from here on still arrived", () => {
+  const ends = train("ends", -60, 10);
+  ends.temporalData!.departure = { scheduleAdvertised: iso(-55), isCancelled: true };
+  const day = stationDay([ends], "Leeds", NOW);
+  assert.deepEqual([day.hours[0].late, day.hours[0].cancelled], [1, 0]);
+});
+
+test("hours after midnight belong to the day before", () => {
+  assert.equal(hourOf(Date.parse("2026-12-01T00:30:00Z")), 24);
+  assert.equal(hourOf(Date.parse("2026-12-01T02:00:00Z")), 2);
+});
+
+test("one bad train in a quiet hour isn't a meltdown", () => {
+  const level = (trains: number, late: number, cancelled = 0) => levelOf({ hour: 9, trains, late, cancelled });
+  assert.deepEqual([level(1, 1), level(4, 1, 1), level(10, 2), level(10, 1), level(0, 0), levelOf(null)], ["some", "bad", "some", "good", "none", "none"]);
+});
+
+test("an old check doesn't pass for the latest", () => {
+  const latest = { hour: 9, trains: 3, late: 0, cancelled: 0 };
+  const seen = { code: "LDS", name: "Leeds", hours: [latest], latest, checkedAt: iso(-200) };
+  assert.equal(countAt(seen, null, NOW), null);
+  assert.equal(countAt(seen, 9, NOW), latest);
+  assert.equal(countAt({ ...seen, checkedAt: iso(-20) }, null, NOW), latest);
+});
+
+test("every watched station has its own place on the map", () => {
+  assert.deepEqual(Object.keys(SPOTS).sort(), [...WATCHED].sort());
+  const spots = Object.values(SPOTS);
+  for (const [i, a] of spots.entries()) {
+    assert.ok(a.x > 0 && a.x < MAP_WIDTH && a.y > 0 && a.y < MAP_HEIGHT);
+    for (const b of spots.slice(i + 1)) assert.ok(Math.hypot(a.x - b.x, a.y - b.y) > 14, `${a.town} and ${b.town}`);
+  }
+  assert.ok(["KGX", "EUS", "PAD", "WAT"].every((c) => SPOTS[c].y < LONDON_BOX.y + LONDON_BOX.height));
 });
