@@ -4,9 +4,11 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Nav } from "@/components/Nav";
 import { Notice } from "@/components/Notice";
+import { readBackedUp, readOwner, SYNCED } from "@/components/owner";
 import { share } from "@/components/share";
 import {
-  canClaim, claimBy, type Journey, loadJourneys, needsOutcome, saveJourneys, settle, stats,
+  canClaim, claimBy, type Journey, loadJourneys, needsOutcome, removeJourney, saveJourney,
+  settle, stats,
 } from "@/lib/journeys";
 import { hhmm } from "@/lib/live/format";
 import { claimFrom, operators, stationName } from "@/lib/stations";
@@ -59,16 +61,24 @@ function Claim({ trip, onClaimed }: { trip: Journey; onClaimed: () => void }) {
 export default function Trips() {
   const [trips, setTrips] = useState<Journey[] | null>(null);
 
-  const update = (next: Journey[]) => {
-    setTrips(next);
-    saveJourneys(next);
+  const [backedUp, setBackedUp] = useState<number | null>(null);
+  const [open, setOpen] = useState(false);
+  const show = () => {
+    setTrips(loadJourneys());
+    setBackedUp(readBackedUp());
+    setOpen(Boolean(readOwner()));
   };
+
+  useEffect(() => {
+    window.addEventListener(SYNCED, show);
+    return () => window.removeEventListener(SYNCED, show);
+  }, []);
 
   useEffect(() => {
     let gone = false;
     const settleAll = async () => {
-      let list = loadJourneys();
-      setTrips(list);
+      const list = loadJourneys();
+      show();
       // One at a time, and only a few, to stay within the feed's request limits.
       for (const trip of list.filter((j) => needsOutcome(j, Date.now())).slice(0, 4)) {
         try {
@@ -76,8 +86,9 @@ export default function Trips() {
           if (!res.ok && res.status !== 404) continue;
           const settled = settle(trip, res.ok ? await res.json() : null, Date.now());
           if (gone) return;
-          list = loadJourneys().map((j) => (j.id === trip.id ? settled : j));
-          update(list);
+          // Only if it's still there: it may have been removed while waiting.
+          if (settled !== trip && loadJourneys().some((j) => j.id === trip.id)) saveJourney(settled);
+          show();
         } catch {
           return; // Offline: try again next time.
         }
@@ -89,8 +100,15 @@ export default function Trips() {
     };
   }, []);
 
-  const change = (id: string, edit: (j: Journey) => Journey | null) =>
-    update(loadJourneys().flatMap((j) => (j.id === id ? (edit(j) ?? []) : j)));
+  const change = (id: string, edit: Partial<Journey>) => {
+    const trip = loadJourneys().find((j) => j.id === id);
+    if (trip) saveJourney({ ...trip, ...edit });
+    show();
+  };
+  const remove = (id: string) => {
+    removeJourney(id);
+    show();
+  };
 
   const summary = stats(trips ?? []);
   return (
@@ -138,24 +156,35 @@ export default function Trips() {
                       defaultValue={trip.refund}
                       onBlur={(e) => {
                         const refund = Math.max(0, Number(e.target.value)) || undefined;
-                        change(trip.id, (j) => ({ ...j, refund }));
+                        if (refund !== trip.refund) change(trip.id, { refund });
                       }} />
                   </label>
                 </>
               )}
               {canClaim(trip) && !trip.claimed && (
                 <Claim trip={trip}
-                  onClaimed={() => change(trip.id, (j) => ({ ...j, claimed: true }))} />
+                  onClaimed={() => change(trip.id, { claimed: true })} />
               )}
               <button type="button" className="text-button muted"
-                onClick={() => change(trip.id, () => null)}>
+                onClick={() => remove(trip.id)}>
                 Remove trip
               </button>
             </li>
           ))}
         </ul>
-        {trips && trips.length > 0 && (
-          <p className="muted">Trips are saved on this phone only.</p>
+        {trips && (
+          <p className="muted">
+            {backedUp
+              ? `Backed up ${day(new Date(backedUp).toISOString())} at ${hhmm(new Date(backedUp).toISOString())}.`
+              : open
+                ? "Not backed up yet. It will try again when you have signal."
+                : trips.length > 0 && "Trips are saved on this phone only. "}
+            {!open && (
+              <Link href="/commute#alerts" className="text-button">
+                {trips.length > 0 ? "Turn on backup" : "Restore trips from a backup"}
+              </Link>
+            )}
+          </p>
         )}
       </div>
     </main>

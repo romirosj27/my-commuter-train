@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Archivo } from "next/font/google";
-import { RegisterServiceWorker } from "@/components/RegisterServiceWorker";
+import { Background } from "@/components/Background";
 import "./globals.css";
 
 const archivo = Archivo({
@@ -30,7 +30,7 @@ export default function RootLayout({
     <html lang="en-GB" className={archivo.variable}>
       <body className="antialiased">
         {children}
-        <RegisterServiceWorker />
+        <Background />
       </body>
     </html>
   );

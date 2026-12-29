@@ -1,4 +1,5 @@
-/** The user's own trips. They stay on the phone: there are no accounts. */
+/** The user's own trips. They live on the phone, with a backup if it's unlocked. */
+import { mergeTrips, type Trips } from "./backup.ts";
 import { addDays, londonDate } from "./live/clock.ts";
 import { lateBy } from "./live/format.ts";
 import type { CallTime, TrainDetail } from "./live/types";
@@ -19,27 +20,42 @@ export interface Journey {
   claimed: boolean;
   /** Pounds paid back, once the user has entered it. */
   refund?: number;
+  /** When it was last changed, to settle differences between phones. */
+  changed?: number;
 }
 
 const KEY = "journeys";
+const DELETED = "deletedTrips";
+/** Sent when the user's trips change, so they can be backed up. */
+export const TRIPS_CHANGED = "trips-changed";
 
-export function loadJourneys(): Journey[] {
+const read = <T>(key: string, fallback: T): T => {
   try {
-    return JSON.parse(localStorage.getItem(KEY) ?? "[]");
+    return JSON.parse(localStorage.getItem(key) ?? "null") ?? fallback;
   } catch {
-    return [];
+    return fallback;
   }
-}
+};
 
-export const saveJourneys = (journeys: Journey[]) =>
+export const loadJourneys = () => read<Journey[]>(KEY, []);
+export const loadTrips = (): Trips => ({ journeys: loadJourneys(), deleted: read(DELETED, {}) });
+
+export function saveTrips({ journeys, deleted }: Trips) {
   localStorage.setItem(KEY, JSON.stringify(journeys));
-
-export function addJourney(journey: Journey) {
-  const others = loadJourneys().filter((j) => j.id !== journey.id);
-  saveJourneys(
-    [...others, journey].sort((a, b) => b.departs.localeCompare(a.departs)).slice(0, 500),
-  );
+  localStorage.setItem(DELETED, JSON.stringify(deleted));
 }
+
+/** Merging also sorts the trips and drops the oldest beyond the limit. */
+function change(update: Trips) {
+  saveTrips(mergeTrips(loadTrips(), update));
+  window.dispatchEvent(new Event(TRIPS_CHANGED));
+}
+
+export const saveJourney = (journey: Journey) =>
+  change({ journeys: [{ ...journey, changed: Date.now() }], deleted: {} });
+
+export const removeJourney = (id: string) =>
+  change({ journeys: [], deleted: { [id]: Date.now() } });
 
 const DAY = 86_400_000;
 

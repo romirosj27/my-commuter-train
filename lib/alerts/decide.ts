@@ -117,6 +117,8 @@ export interface Watch {
   to: string;
   /** Timetabled departure, UK time, as HH:MM. */
   time: string;
+  /** 1 (Monday) to 5. */
+  days: number[];
 }
 
 /** Reads e.g. "NCL-YRK 07:00, YRK-NCL 17:05". */
@@ -131,7 +133,7 @@ export function parseWatches(value: string, isStation: (code: string) => boolean
       if (!time || from === to || !isStation(from) || !isStation(to)) {
         throw new Error(`ALERT_TRAINS has "${part}". Write each train like NCL-YRK 07:00.`);
       }
-      return { from, to, time };
+      return { from, to, time, days: [1, 2, 3, 4, 5] };
     });
 }
 

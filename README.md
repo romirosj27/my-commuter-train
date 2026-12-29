@@ -11,11 +11,11 @@ Newcastle to York with TransPennine Express; tap **Change route** for anything e
   Add your walking times under **Change route**.
 - **Delay detective:** tap a late train, then **Why is it late?**, to trace the delay back through
   earlier trains.
-- **Commute:** the most reliable day to go in, and what each trip costs. Stored on the phone only.
+- **Commute:** the most reliable day to go in, and what each trip costs, and your train alerts.
 - **Early warning:** says when the train that becomes yours is running late.
 - **Live journey:** next stop, countdown and a "get ready" screen, with a link others can follow.
 - **My trips:** tracks trains you say you're on, flags possible Delay Repay claims, and keeps
-  streaks and badges. Stored on the phone only.
+  streaks and badges. Stored on the phone, with an optional backup.
 - **Small things:** last train guard, usual platform, short train warning, where to stand and which
   side to sit.
 
@@ -59,7 +59,7 @@ RTT_BASE_URL=http://localhost:4010 RTT_TOKEN=mock-refresh npm run dev
 
 ## Email alerts
 
-On weekdays, from 90 minutes before each usual train, the app emails you if it is cancelled, 5 or
+From 90 minutes before each train you've chosen, on its days, the app emails you if it is cancelled, 5 or
 more minutes late, changes platform, stops calling at your station or is missing from the live
 times. It also warns you when the train that becomes yours is running late, and suggests a Plan B.
 It emails again only when something changes.
@@ -72,11 +72,11 @@ Set these where the app is hosted, for the production deployment:
 
 | Variable | Value |
 | --- | --- |
-| `ALERT_TRAINS` | Timetabled departures, UK time, such as `NCL-YRK 07:00, YRK-NCL 17:05` |
+| `ALERT_TRAINS` | Optional. Trains to watch until you choose them in the app, such as `NCL-YRK 07:00, YRK-NCL 17:05` |
 | `ALERT_EMAIL` | Where alerts go. Defaults to `NOTIFY_EMAIL` |
 | `NOTIFY_EMAIL`, `NOTIFY_PASSWORD` | The Gmail account that sends them, and an app password for it |
 | `CRON_SECRET` | A long random value, such as the output of `openssl rand -hex 32` |
-| `MONGODB_URI` | Remembers what has been sent |
+| `MONGODB_URI` | Remembers your trains and what has been sent |
 
 To send through another mail provider, set `SMTP_URL` instead of `NOTIFY_PASSWORD`.
 
@@ -88,10 +88,20 @@ the address to send a test alert.
 `.github/workflows/train-alerts.yml` can do the same from GitHub, if you add the variable `ALERTS_URL`
 and the secret `CRON_SECRET`, but GitHub has been seen to run it only about four times a day.
 
+## Your phone
+
+Under **Commute**, enter your `CRON_SECRET` once to unlock your phone. It keeps a key made from the
+secret, not the secret itself. Changing `CRON_SECRET` locks every phone again. Unlocking lets you:
+
+- **Choose alert trains:** up to 6, on the weekdays you pick, and pause them while you're away. Once
+  you change anything here, `ALERT_TRAINS` is no longer used.
+- **Back up trips:** trips, your route, ticket and platform spots are copied to your MongoDB while the
+  app is open. Unlock a new phone to restore them. Unlocked phones share the same trips.
+
 ## Phone notifications
 
 The same alerts can appear on your lock screen. Set up the email alerts first, then open the app from
-your Home Screen, go to **Commute**, and turn on **Phone notifications** with your `CRON_SECRET`.
+your Home Screen, go to **Commute**, and unlock your phone and turn on **Phone notifications**.
 iPhones need iOS 16.4 or later. There are no keys to set: the app makes its own and keeps them in
 MongoDB, with the addresses of the phones that have joined.
 
@@ -116,4 +126,5 @@ Open the deployed (https) address on your phone, then:
 - `lib/cost.ts`: ticket sums
 - `lib/journeys.ts`: trips, claims and badges. Claim limits per company are in `lib/stations.ts`
 - `lib/alerts/`: when to send an alert, and what it says
+- `lib/backup.ts`, `components/owner.ts`: combining trips from different phones, and backing them up
 - `lib/push/`: phones that get notifications

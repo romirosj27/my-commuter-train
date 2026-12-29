@@ -67,7 +67,7 @@ test("reports a dropped stop once, and its return", () => {
 test("reads ALERT_TRAINS and rejects mistakes", () => {
   const known = (c: string) => ["NCL", "YRK"].includes(c);
   assert.deepEqual(parseWatches("ncl-yrk 07:00, YRK-NCL 17:05", known), [
-    { from: "NCL", to: "YRK", time: "07:00" }, { from: "YRK", to: "NCL", time: "17:05" },
+    { from: "NCL", to: "YRK", time: "07:00", days: [1, 2, 3, 4, 5] }, { from: "YRK", to: "NCL", time: "17:05", days: [1, 2, 3, 4, 5] },
   ]);
   for (const bad of ["NCL-YRK 7:00", "NCL-YRK 25:00", "NCL-XXX 07:00", "NCL-NCL 07:00", "07:00"]) {
     assert.throws(() => parseWatches(bad, known), /ALERT_TRAINS/);
@@ -75,7 +75,7 @@ test("reads ALERT_TRAINS and rejects mistakes", () => {
 });
 
 test("email gives UK times and other trains", () => {
-  const email = writeEmail({ from: "NCL", to: "YRK", time: "07:00" }, { from: "Newcastle", to: "York" },
+  const email = writeEmail({ from: "NCL", to: "YRK", time: "07:00", days: [1] }, { from: "Newcastle", to: "York" },
     [{ headline: "cancelled", detail: "Shortage of train crew" }], train(null, { cancelled: true }), [train(20)], "https://x.test");
   assert.equal(email.subject, "07:00 Newcastle to York: cancelled");
   assert.match(email.text, /Shortage of train crew[\s\S]*Plan B[\s\S]*07:20 TransPennine Express/);

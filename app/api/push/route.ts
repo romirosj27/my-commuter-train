@@ -1,4 +1,4 @@
-import { hasSecret } from "@/lib/alerts/secret";
+import { requireOwner } from "@/lib/alerts/secret";
 import { respond } from "@/lib/live/respond";
 import { LiveError } from "@/lib/live/rtt";
 import { addPhone, publicKey, readSubscription, removePhone, sendPush } from "@/lib/push/phones";
@@ -9,12 +9,10 @@ export function GET() {
   return respond(async () => ({ publicKey: await publicKey() }));
 }
 
-/** Adds a phone. Needs CRON_SECRET, so that strangers can't follow someone else's commute. */
+/** Adds a phone. Only from an unlocked phone, so that strangers can't follow someone else's commute. */
 export function POST(request: Request) {
   return respond(async () => {
-    if (!hasSecret(request)) {
-      throw new LiveError("bad_request", "That secret doesn't match CRON_SECRET in Vercel.");
-    }
+    requireOwner(request);
     const subscription = readSubscription(await request.json().catch(() => null));
     if (!subscription) throw new LiveError("bad_request", "This phone couldn't be added.");
     await addPhone(subscription);
