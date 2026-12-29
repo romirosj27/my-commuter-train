@@ -192,6 +192,11 @@
   form .secondary + .muted, .google + .muted { margin-top: .75rem; }
   .google { display: flex; align-items: center; justify-content: center; gap: .625rem; }
   .google svg { width: 1.25rem; height: 1.25rem; }
+  .worst-late { font-size: clamp(2.75rem, 15vw, 4.25rem) !important; font-weight: 800 !important; font-stretch: 75%; line-height: 1; margin: .5rem 0; }
+  .row h3 { font-weight: 700; }
+  .region-late { display: grid; justify-items: center; flex: none; min-width: 4rem; font-size: 2.25rem; font-weight: 800; font-stretch: 75%; line-height: 1; color: var(--late); }
+  .region-late small { font-size: .8125rem; font-weight: 400; font-stretch: 100%; color: var(--muted); }
+  .rows + .muted { margin-top: 1rem; }
   .pause { margin-top: 1rem; }
   .day-picker { display: flex; gap: .375rem; margin-top: 1rem; }
   .day-picker legend { margin-bottom: .375rem; font-weight: 600; }

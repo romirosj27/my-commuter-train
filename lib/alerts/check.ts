@@ -1,5 +1,6 @@
 import { peopleToAlert } from "@/lib/accounts/people";
 import type { Person } from "@/lib/accounts/person";
+import { checkSome } from "@/lib/delays/store";
 import { getUsual } from "@/lib/history/store";
 import { londonDate } from "@/lib/live/clock";
 import { quickest } from "@/lib/live/planb";
@@ -133,6 +134,8 @@ export async function checkAlerts(appUrl: string, forceEvening = false): Promise
     const { from, to } = trains[Math.floor(Date.now() / 60_000) % trains.length];
     await getUsual(from, to).catch((error) => console.error("History not updated:", error));
   }
+  // Keeps today's worst delays up to date when nobody is looking at them.
+  await checkSome(1, 90 * MINUTE).catch((error) => console.error("Delays not updated:", error));
   if (problems.length) throw new AggregateError(problems, "Some alerts couldn't be checked.");
   return results;
 }
