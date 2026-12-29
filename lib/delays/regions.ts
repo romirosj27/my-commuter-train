@@ -16,6 +16,8 @@ export const REGIONS = [
   { name: "South West", stations: [["BRI", "Bristol Temple Meads"], ["EXD", "Exeter St Davids"]] },
 ] as const;
 
+export const isWatched = (code: string) => WATCHED.includes(code);
+
 export const WATCHED = REGIONS.flatMap((r) => r.stations.map(([code]) => code as string));
 
 export const watchedName = (code: string): string =>

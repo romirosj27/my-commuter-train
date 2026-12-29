@@ -108,7 +108,21 @@ http.createServer((req, res) => {
         origin: [{ location: { description: "Penzance" } }], destination: [{ location: { description: "Aberdeen" } }],
         reasons: late % 2 ? [{ type: "DELAY", shortText: "Signals", longText: "This train is delayed by a fault with the signalling system" }] : [],
       });
-      return reply(200, { services: [one(`X${code}`, "1S51", late, {}), one(`E${code}`, "5S51", 140, { inPassengerService: false }), one(`B${code}`, "0B51", 145, { modeType: "REPLACEMENT_BUS" })] });
+      // A full day too: every 12 minutes since the time asked from, worse at some stations and hours.
+      const from = Date.parse(q.get("timeFrom"));
+      const day = Array.from({ length: Math.floor((start - from) / (12 * minute)) }, (_, i) => {
+        const hour = Math.floor(i / 5);
+        const trouble = (code.charCodeAt(1) + hour * 3) % 10;
+        const by = (i * 7) % 10 < trouble - 3 ? 5 + ((i * 5) % 30) : i % 4;
+        const planned = from + i * 12 * minute;
+        return {
+          scheduleMetadata: meta({ id: `D${code}${i}`, op: ["NT", "Northern"], head: "2N01" }),
+          temporalData: { departure: { scheduleAdvertised: iso(planned), realtimeActual: iso(planned + by * minute) }, scheduledCallType: "ADVERTISED_OPEN", displayAs: trouble === 9 && i % 5 === 0 ? "CANCELLED" : "CALL" },
+          origin: [{ location: { description: "Hull" } }], destination: [{ location: { description: "Chester" } }],
+          reasons: by >= 5 ? [{ type: "DELAY", longText: "This train is delayed by a shortage of train crew" }] : [],
+        };
+      });
+      return reply(200, { services: [...day, one(`X${code}`, "1S51", late, {}), one(`E${code}`, "5S51", 140, { inPassengerService: false }), one(`B${code}`, "0B51", 145, { modeType: "REPLACEMENT_BUS" })] });
     }
     if (at < 0 || to <= at || from >= at) return reply(204);
     const begin = q.has("timeFrom") ? Date.parse(q.get("timeFrom")) : Date.now();

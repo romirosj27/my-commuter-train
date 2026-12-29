@@ -6,6 +6,7 @@
  */
 import { addDays, londonDate, londonTime } from "./clock.ts";
 import { watchedName } from "../delays/regions.ts";
+import { type SeenTrain, type StationDay, tally } from "../delays/tally.ts";
 import { DAY_STARTS } from "../delays/worst.ts";
 import { type Trip, traceStep } from "./detective.ts";
 import { best, lateBy } from "./format.ts";
@@ -272,40 +273,74 @@ const BELIEVABLE_MINUTES = 12 * 60;
 const placeNames = (places?: { location?: RttPlace }[]) =>
   places?.map((p) => p.location?.description).filter(Boolean).join(" and ") || null;
 
-/** The passenger train that was, or is about to be, latest at a station. */
-export function worstDelay(services: RttLineUpService[], at: string, now: number): Delay | null {
-  let worst: Delay | null = null;
-  for (const s of services) {
-    const meta = s.scheduleMetadata;
-    const call = s.temporalData?.scheduledCallType ?? s.temporalData?.realtimeCallType;
-    // Leaves out empty trains, freight, buses, and trains only passing through.
-    if (meta.inPassengerService !== true || (meta.modeType ?? "TRAIN") !== "TRAIN") continue;
-    if (!call?.startsWith("ADVERTISED") || isRemoved(s)) continue;
+/** Leaves out empty trains, freight, buses, and trains only passing through. */
+function isForPassengers({ scheduleMetadata: meta, temporalData }: RttLineUpService): boolean {
+  const call = temporalData?.scheduledCallType ?? temporalData?.realtimeCallType;
+  return (
+    meta.inPassengerService === true &&
+    (meta.modeType ?? "TRAIN") === "TRAIN" &&
+    Boolean(call?.startsWith("ADVERTISED"))
+  );
+}
 
-    for (const side of ["arrival", "departure"] as const) {
-      const raw = s.temporalData?.[side];
-      const time = toTime(raw);
-      const late = lateBy(time);
-      if (raw?.isCancelled || !time?.planned || !time.live || late === null) continue;
-      // Forecasts count only once a train is overdue: before that they may well be made up.
-      const overdue = Date.parse(time.planned) < now && Date.parse(time.live) > now - 5 * 60_000;
-      if (!time.happened && !overdue) continue;
-      if (late <= (worst?.late ?? 0) || late > BELIEVABLE_MINUTES) continue;
-      worst = {
-        id: trainId(meta),
-        operatorName: operatorName(meta),
-        from: placeNames(s.origin),
-        to: placeNames(s.destination) ?? "unknown destination",
-        at,
-        late,
-        planned: time.planned,
-        live: time.live,
-        stage: !time.happened ? "expected" : side === "arrival" ? "arrived" : "left",
-        reason: toReason(s.reasons, false),
-      };
-    }
+const SIDES = ["arrival", "departure"] as const;
+
+function isCancelledHere(s: RttLineUpService): boolean {
+  const sides = SIDES.map((side) => s.temporalData?.[side]).filter(Boolean);
+  return isRemoved(s) || (sides.length > 0 && sides.every((side) => side!.isCancelled));
+}
+
+/** How late a train was, or is about to be, at a station. Null if it wasn't. */
+function delayOf(s: RttLineUpService, at: string, now: number): Delay | null {
+  const meta = s.scheduleMetadata;
+  let worst: Delay | null = null;
+  for (const side of SIDES) {
+    const raw = s.temporalData?.[side];
+    const time = toTime(raw);
+    const late = lateBy(time);
+    if (raw?.isCancelled || !time?.planned || !time.live || late === null) continue;
+    // Forecasts count only once a train is overdue: before that they may well be made up.
+    const overdue = Date.parse(time.planned) < now && Date.parse(time.live) > now - 5 * 60_000;
+    if (!time.happened && !overdue) continue;
+    if (late <= (worst?.late ?? 0) || late > BELIEVABLE_MINUTES) continue;
+    worst = {
+      id: trainId(meta),
+      operatorName: operatorName(meta),
+      from: placeNames(s.origin),
+      to: placeNames(s.destination) ?? "unknown destination",
+      at,
+      late,
+      planned: time.planned,
+      live: time.live,
+      stage: !time.happened ? "expected" : side === "arrival" ? "arrived" : "left",
+      reason: toReason(s.reasons, false),
+    };
   }
   return worst;
+}
+
+/** A station's day so far: its worst delay, and how each hour went. */
+export function stationDay(services: RttLineUpService[], at: string, now: number): StationDay {
+  let worst: Delay | null = null;
+  const seen: SeenTrain[] = [];
+  for (const s of services) {
+    if (!isForPassengers(s)) continue;
+    const planned = toTime(s.temporalData?.departure)?.planned ?? toTime(s.temporalData?.arrival)?.planned;
+    const cancelled = isCancelledHere(s);
+    const delay = cancelled ? null : delayOf(s, at, now);
+    if (delay && delay.late > (worst?.late ?? 0)) worst = delay;
+    if (!planned || Date.parse(planned) > now) continue;
+    seen.push({
+      id: trainId(s.scheduleMetadata),
+      operatorName: operatorName(s.scheduleMetadata),
+      from: placeNames(s.origin),
+      to: placeNames(s.destination) ?? "unknown destination",
+      planned,
+      late: cancelled ? null : (delay?.late ?? 0),
+      reason: toReason(s.reasons, cancelled),
+    });
+  }
+  return { worst, ...tally(seen, now) };
 }
 
 // ---- Talking to RTT -----------------------------------------------------------------------
@@ -586,15 +621,15 @@ export async function getDay(from: string, to: string, date: string): Promise<Da
   return value;
 }
 
-/** The worst delay so far on a day at a station. One request, however many trains there were. */
-export async function getWorstAt(code: string, day: string): Promise<Delay | null> {
+/** How a day has gone so far at a station. One request, however many trains there were. */
+export async function getStationDay(code: string, day: string): Promise<StationDay> {
   const now = Date.now();
   const start = Date.parse(toInstant(`${day}T${DAY_STARTS}:00`)!);
   const minutes = Math.min(1439, Math.max(1, Math.ceil((now - start) / 60_000)));
   const services = await lineUp({
     code, timeFrom: new Date(start).toISOString(), timeWindow: String(minutes),
   });
-  return worstDelay(services, watchedName(code), now);
+  return stationDay(services, watchedName(code), now);
 }
 
 export async function getStatus() {

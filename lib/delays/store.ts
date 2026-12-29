@@ -1,21 +1,21 @@
 import { addDays } from "../live/clock";
-import { getWorstAt, spareShare } from "../live/rtt";
-import type { Delay, WorstDelays } from "../live/types";
+import { getStationDay, LiveError, spareShare } from "../live/rtt";
+import type { DisruptionMap, StationDetail, StationOnMap, WorstDelays } from "../live/types";
 import { database } from "../mongo/database";
-import { WATCHED } from "./regions";
+import { isWatched, WATCHED, watchedName } from "./regions";
+import type { StationDay } from "./tally";
 import { byRegion, railDay } from "./worst";
 
 const MINUTE = 60_000;
 /** Leaves most of each hour's requests for live times and alerts. */
 const KEEP_BACK = 0.6;
 
-interface CheckDoc {
+interface CheckDoc extends Partial<StationDay> {
   /** Day, then station. */
   _id: string;
   /** When someone last set about checking it, so two copies of the app don't both do it. */
   tried: number;
   at?: number;
-  worst?: Delay | null;
 }
 
 const collection = async () => (await database()).collection<CheckDoc>("delayChecks");
@@ -36,24 +36,34 @@ async function claim(_id: string, wait: number): Promise<boolean> {
   }
 }
 
+/** Checks one station, unless requests are short or someone else is on it. */
+async function check(code: string, day: string) {
+  const _id = `${day} ${code}`;
+  if (spareShare() < KEEP_BACK || !(await claim(_id, 2 * MINUTE))) return;
+  const found = await getStationDay(code, day);
+  await (await collection()).updateOne({ _id }, { $set: { ...found, at: Date.now() } });
+}
+
+/** Today's checks, without each station's list of trains. */
+const today = async (day: string) =>
+  (await collection()).find({ _id: { $regex: `^${day} ` } }, { projection: { trains: 0 } }).toArray();
+
 /** Checks the stations left longest, if they were last checked over `after` ago. */
 export async function checkSome(most: number, after: number) {
   const day = railDay(Date.now());
-  const checks = await collection();
-  const seen = new Map((await checks.find({ _id: { $regex: `^${day} ` } }).toArray()).map((d) => [d._id, d]));
-  const due = WATCHED.map((code) => ({ code, _id: `${day} ${code}` }))
-    .map((s) => ({ ...s, last: Math.max(seen.get(s._id)?.at ?? 0, seen.get(s._id)?.tried ?? 0) }))
+  const seen = new Map((await today(day)).map((d) => [d._id.slice(-3), d]));
+  const due = WATCHED.map((code) => {
+    const doc = seen.get(code);
+    // Checks saved before the map existed have no hours, so they need doing again.
+    const old = doc?.at && !doc.hours;
+    return { code, last: old ? 0 : Math.max(doc?.at ?? 0, doc?.tried ?? 0) };
+  })
     .filter((s) => Date.now() - s.last > after)
     .sort((a, b) => a.last - b.last)
     .slice(0, most);
 
-  for (const { code, _id } of due) {
-    if (spareShare() < KEEP_BACK) return;
-    if (!(await claim(_id, 2 * MINUTE))) continue;
-    const worst = await getWorstAt(code, day);
-    await checks.updateOne({ _id }, { $set: { worst, at: Date.now() } });
-  }
-  if (due.length) await checks.deleteMany({ _id: { $lt: addDays(day, -7) } });
+  for (const { code } of due) await check(code, day);
+  if (due.length) await (await collection()).deleteMany({ _id: { $lt: addDays(day, -7) } });
 }
 
 /** While someone is looking: a couple of stations every half minute, until all are recent. */
@@ -63,11 +73,40 @@ export async function checkForViewer() {
 
 export async function getWorst(): Promise<WorstDelays> {
   const day = railDay(Date.now());
-  const docs = await (await collection()).find({ _id: { $regex: `^${day} ` }, at: { $exists: true } }).toArray();
+  const docs = (await today(day)).filter((d) => d.at);
   return {
     day,
     checked: docs.length,
     stations: WATCHED.length,
     regions: byRegion(docs.map((d) => ({ code: d._id.slice(-3), at: d.at!, worst: d.worst ?? null }))),
   };
+}
+
+const onMap = (code: string, doc?: CheckDoc | null): StationOnMap => ({
+  code,
+  name: watchedName(code),
+  checkedAt: doc?.at && doc.hours ? new Date(doc.at).toISOString() : null,
+  hours: doc?.hours ?? [],
+  latest: doc?.latest ?? null,
+});
+
+export async function getMap(): Promise<DisruptionMap> {
+  const day = railDay(Date.now());
+  const docs = new Map((await today(day)).map((d) => [d._id.slice(-3), d]));
+  const stations = WATCHED.map((code) => onMap(code, docs.get(code)));
+  return { day, checked: stations.filter((s) => s.checkedAt).length, stations };
+}
+
+/** One station in full. Looking at it brings it up to date. */
+export async function getStation(code: string): Promise<StationDetail> {
+  if (!isWatched(code)) throw new LiveError("bad_request", "That station isn't on the map.");
+  const day = railDay(Date.now());
+  const find = async () => (await collection()).findOne({ _id: `${day} ${code}` });
+  let doc = await find();
+  if (!doc?.hours || Date.now() - (doc.at ?? 0) > 5 * MINUTE) {
+    // What's saved is still worth showing if this fails.
+    await check(code, day).catch((error) => console.error("Station not updated:", error));
+    doc = await find();
+  }
+  return { ...onMap(code, doc), cause: doc?.cause ?? null, trains: doc?.trains ?? [] };
 }
