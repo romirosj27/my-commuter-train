@@ -183,6 +183,10 @@
   .watch { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .75rem 0; }
   .watch small { display: block; }
   .email { min-width: 0; overflow-wrap: anywhere; }
+  .prose p, .prose ul { margin-top: .75rem; line-height: 1.5; }
+  .prose ul { padding-left: 1.25rem; list-style: disc; }
+  .prose li + li { margin-top: .375rem; }
+  .prose a, .muted a { text-decoration: underline; text-underline-offset: 3px; }
   .account-actions { display: flex; flex-wrap: wrap; gap: 0 1.5rem; }
   form .secondary, .google { margin-top: 1rem; }
   form .secondary + .muted, .google + .muted { margin-top: .75rem; }

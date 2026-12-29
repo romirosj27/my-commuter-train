@@ -42,7 +42,12 @@ const build = (db: Db) =>
       },
     },
     account: { updateAccountOnSignIn: false },
+    // Only what the app needs is kept, as its privacy page says.
     databaseHooks: {
+      user: { create: { before: async (user) => ({ data: { ...user, image: null } }) } },
+      session: {
+        create: { before: async (session) => ({ data: { ...session, ipAddress: null, userAgent: null } }) },
+      },
       account: {
         create: {
           // Google is only asked who someone is, so there's no reason to keep its keys.

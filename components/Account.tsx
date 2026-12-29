@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { FcGoogle } from "react-icons/fc";
 import type { Route } from "@/lib/route";
@@ -104,7 +105,8 @@ export function Account({ route }: { route: Route }) {
             </button>
             <p className="muted">
               The app keeps your name, email address, alert trains, trips and ticket price in its
-              owner&apos;s database. You can delete them here at any time.
+              owner&apos;s database. You can delete them here at any time.{" "}
+              <Link href="/privacy">Privacy</Link>
             </p>
           </>
         ) : (

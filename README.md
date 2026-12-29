@@ -97,7 +97,7 @@ Live times are open to anyone. Signing in with Google, under **Commute**, adds:
   open, and restored on a new phone.
 
 Only you and up to 5 people you invite, also under **Commute**, can sign in. Removing someone deletes
-their account and what was saved with it. They can also delete it themselves.
+their account and what was saved with it. They can also delete it themselves. If you change what the app stores, update `app/privacy/page.tsx`.
 
 To set it up:
 
@@ -105,8 +105,9 @@ To set it up:
    Auth Platform**, and fill in the app's details with **External** as the audience.
 2. Under **Clients**, create a **Web application** with the authorised redirect URI
    `https://<your site>/api/auth/callback/google`.
-3. Under **Audience**, publish the app, or Google will only let in the test users you list there. The
-   app's own invite list still applies.
+3. Under **Branding**, give `https://<your site>` as the home page and `https://<your site>/privacy` as
+   the privacy policy, then publish the app under **Audience**. Or leave it in Testing, and list
+   everyone you invite there as a test user. The app's own invite list applies either way.
 4. Set these where the app is hosted, then redeploy:
 
 | Variable | Value |
