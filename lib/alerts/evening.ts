@@ -1,17 +1,18 @@
+import type { Person } from "@/lib/accounts/person";
 import { addDays, londonDate, londonTime } from "@/lib/live/clock";
 import { getDay } from "@/lib/live/rtt";
 import { stationName } from "@/lib/stations";
 import { claimNote, tomorrowNote } from "./notes";
 import { notify } from "./notify";
 import { type AlertPlan, trainsOn } from "./plan";
-import { stateCollection } from "./state";
+import { stateCollection, stateId } from "./state";
 
 /** Late enough for today's trains to have arrived; the long window allows for missed checks. */
 const FROM = "20:45";
 const UNTIL = "23:30";
 
 /** Once an evening: today's possible claims, and anything unusual about tomorrow's trains. */
-export async function eveningCheck(plan: AlertPlan, appUrl: string, force: boolean) {
+export async function eveningCheck(person: Person, plan: AlertPlan, appUrl: string, force: boolean) {
   const now = Date.now();
   const time = londonTime(now);
   if (!force && (time < FROM || time > UNTIL)) return "Evening check: not due";
@@ -19,7 +20,7 @@ export async function eveningCheck(plan: AlertPlan, appUrl: string, force: boole
   const today = londonDate(now);
   const tomorrow = addDays(today, 1);
   const states = await stateCollection();
-  const _id = `${today} evening`;
+  const _id = stateId(person.key, `${today} evening`);
   if (!force && (await states.findOne({ _id }))) return "Evening check: already done";
 
   const notes: string[] = [];
@@ -40,7 +41,7 @@ export async function eveningCheck(plan: AlertPlan, appUrl: string, force: boole
       ? "Check tomorrow's train"
       : "You may be able to claim for today's train";
     const text = [...notes, `Live times: ${appUrl}`].join("\n\n");
-    sent = await notify({ subject: about, text }, appUrl);
+    sent = await notify({ subject: about, text }, appUrl, person);
   }
   if (!force) await states.insertOne({ _id, updatedAt: new Date() });
   return `Evening check: ${sent}`;

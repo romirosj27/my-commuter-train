@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { daysText, readPlan, trainsOn } from "../lib/alerts/plan.ts";
-import { hasSecret, ownerKey, requireOwner } from "../lib/alerts/secret.ts";
+import { isOwnerEmail, looksLikeEmail, sameMailbox } from "../lib/accounts/emails.ts";
+import { hasSecret } from "../lib/alerts/secret.ts";
 import { mergeTrips, readBackup } from "../lib/backup.ts";
 import type { Journey } from "../lib/journeys.ts";
 
@@ -27,18 +28,24 @@ test("watches only the chosen days, and nothing until the first day back", () =>
   assert.equal(trainsOn(plan, "2027-01-09").length, 0); // Saturday
 });
 
-test("an unlocked phone's key isn't the secret, and changes with it", () => {
+test("only CRON_SECRET runs the checks", () => {
   const ask = (value: string) => new Request("https://x.test", { headers: { Authorization: `Bearer ${value}` } });
   process.env.CRON_SECRET = "one";
-  const key = ownerKey()!;
-  assert.doesNotThrow(() => requireOwner(ask(key)));
-  assert.equal(hasSecret(ask(key)), false);
-  assert.throws(() => requireOwner(ask("one")));
-  process.env.CRON_SECRET = "two";
-  assert.throws(() => requireOwner(ask(key)));
+  assert.equal(hasSecret(ask("one")), true);
+  assert.equal(hasSecret(ask("two")), false);
   delete process.env.CRON_SECRET;
-  assert.throws(() => requireOwner(ask("null")));
   assert.equal(hasSecret(ask("undefined")), false);
+});
+
+test("recognises the same mailbox, and the owner", () => {
+  assert.equal(sameMailbox(" Jo.Smith+trains@GoogleMail.com "), "josmith@gmail.com");
+  assert.notEqual(sameMailbox("jo.smith@work.test"), sameMailbox("josmith@work.test"));
+  for (const bad of ["", "jo", "jo@x", "a@b.test, c@d.test", "<a@b.test>", null, 5]) assert.equal(looksLikeEmail(bad), false);
+  delete process.env.OWNER_EMAIL;
+  for (const email of ["", "undefined", "@"]) assert.equal(isOwnerEmail(email), false);
+  process.env.OWNER_EMAIL = "Jo.Smith@gmail.com";
+  assert.equal(isOwnerEmail("josmith@gmail.com"), true);
+  assert.equal(isOwnerEmail("josmith@gmail.com.evil.test"), false);
 });
 
 const trip = (id: string, over: Partial<Journey> = {}): Journey => ({
@@ -62,6 +69,6 @@ test("combines trips from two phones", () => {
 
 test("a damaged or empty backup never breaks the app", () => {
   assert.deepEqual(readBackup(null), { journeys: [], deleted: {}, settings: {} });
-  const odd = readBackup({ journeys: [null, {}, trip("a"), { id: "x", departs: "never" }], deleted: { a: "no" }, settings: { route: "{}", ownerKey: "k", "live:x": "y", "stand:NCL-YRK-TP": "front" } });
+  const odd = readBackup({ journeys: [null, {}, trip("a"), { id: "x", departs: "never" }], deleted: { a: "no" }, settings: { route: "{}", account: "k", "live:x": "y", "stand:NCL-YRK-TP": "front" } });
   assert.deepEqual([odd.journeys.length, odd.deleted, odd.settings], [1, {}, { route: "{}", "stand:NCL-YRK-TP": "front" }]);
 });

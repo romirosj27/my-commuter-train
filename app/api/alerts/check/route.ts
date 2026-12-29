@@ -1,3 +1,4 @@
+import { OWNER } from "@/lib/accounts/person";
 import { checkAlerts } from "@/lib/alerts/check";
 import { notify } from "@/lib/alerts/notify";
 import { hasSecret } from "@/lib/alerts/secret";
@@ -5,8 +6,8 @@ import { hasSecret } from "@/lib/alerts/secret";
 export const maxDuration = 60;
 
 /**
- * Called every few minutes by an outside timer (see the README). Add ?test=1 for a test
- * alert, or ?evening=1 to run the evening check now.
+ * Called every few minutes by an outside timer (see the README). Add ?test=1 to send the owner a
+ * test alert, or ?evening=1 to run the evening check now.
  */
 export async function POST(request: Request) {
   if (!hasSecret(request)) return Response.json({ error: "Not allowed" }, { status: 401 });
@@ -19,6 +20,7 @@ export async function POST(request: Request) {
           text: `Train alerts can reach you.\n\nLive times: ${url.origin}`,
         },
         url.origin,
+        OWNER,
       );
       return Response.json({ results: [`Test ${sent}`] });
     }

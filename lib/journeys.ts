@@ -1,4 +1,4 @@
-/** The user's own trips. They live on the phone, with a backup if it's unlocked. */
+/** The user's own trips. They live on the phone, with a backup for people who sign in. */
 import { mergeTrips, type Trips } from "./backup.ts";
 import { addDays, londonDate } from "./live/clock.ts";
 import { lateBy } from "./live/format.ts";

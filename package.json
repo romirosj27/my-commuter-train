@@ -11,11 +11,12 @@
     "mock": "node scripts/mock-rtt.mjs"
   },
   "dependencies": {
+    "better-auth": "^1.7.32",
     "mongodb": "^7.10.1",
     "next": "^15.5.31",
     "nodemailer": "^11.4.1",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "react-icons": "^5.5.0",
     "web-push": "^4.0.0"
   },
